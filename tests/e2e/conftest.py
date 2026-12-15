@@ -6,6 +6,7 @@ lifecycle and auth state independently.
 """
 import contextlib
 import http.server
+import json
 import os
 import socket
 import sqlite3
@@ -128,6 +129,8 @@ _UPC_STUB_UNKNOWN = (200, {}, b'{"code":"OK","total":0,"offset":0,"items":[]}')
 
 # The one Audnexus book the stub knows; every other /audnexus/... path is a 404.
 _AUDNEXUS_FIXTURE = _UPC_FIXTURES / "audnexus_book_B08G9PRS1K.json"
+_MUSIC_ID = "c0de0000-0000-4000-8000-000000000c01"
+_MUSIC_FIXTURE = _UPC_FIXTURES / f"musicbrainz_release_{_MUSIC_ID}.json"
 
 
 class _UpcStubHandler(http.server.BaseHTTPRequestHandler):
@@ -140,6 +143,12 @@ class _UpcStubHandler(http.server.BaseHTTPRequestHandler):
 
         if parts.path == "/audnexus/books/B08G9PRS1K":
             status, headers, body = 200, {}, _AUDNEXUS_FIXTURE.read_bytes()
+        elif parts.path == "/musicbrainz/release/" and 'barcode:"5050505050531"' in parse_qs(parts.query).get("query", []):
+            cd = json.loads(_MUSIC_FIXTURE.read_bytes())
+            vinyl = dict(cd, id=_MUSIC_ID[:-1] + "2", media=[{"format": "Vinyl"}])
+            status, headers, body = 200, {}, json.dumps({"releases": [vinyl, cd]}).encode()
+        elif parts.path == f"/musicbrainz/release/{_MUSIC_ID}":
+            status, headers, body = 200, {}, _MUSIC_FIXTURE.read_bytes()
         elif parts.path != "/lookup":
             status, headers, body = 404, {}, b'{"code":"NOT_FOUND"}'
         else:
@@ -237,6 +246,7 @@ def _boot_server(
         # client classifies no_match, so E2E never reaches portal.issn.org.
         "SHELF_ISSN_PORTAL_URL": f"{upc_stub_url}/issn/{{issn}}",
         "SHELF_AUDNEXUS_URL": f"{upc_stub_url}/audnexus",
+        "SHELF_MUSICBRAINZ_URL": f"{upc_stub_url}/musicbrainz",
     })
     env.update(env_extra or {})
 

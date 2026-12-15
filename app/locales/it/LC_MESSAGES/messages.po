@@ -3530,3 +3530,73 @@ msgstr ""
 msgid "Settings sections"
 msgstr ""
 
+#: app/routers/music.py:245
+msgid "Editor role required"
+msgstr ""
+
+#: app/routers/music.py:249
+msgid "Music release not found"
+msgstr ""
+
+#: app/routers/music.py:252
+msgid "This item already has a MusicBrainz release."
+msgstr ""
+
+#: app/routers/music.py:265
+msgid "This release is already in a library or in Trash."
+msgstr ""
+
+#: app/routers/music.py:269
+msgid "The release format does not match this item."
+msgstr ""
+
+#: app/routers/music.py:296
+msgid "Choose a release or enter a search term."
+msgstr ""
+
+#: app/routers/music.py:314
+msgid "No matching releases were found."
+msgstr ""
+
+#: app/routers/music.py:320
+msgid "MusicBrainz could not be reached."
+msgstr ""
+
+#: app/routers/music.py:322 app/routers/music.py:334
+msgid "MusicBrainz returned invalid release details."
+msgstr ""
+
+#: app/routers/music.py:339
+msgid "This review is no longer valid. Review the release again."
+msgstr ""
+
+#: app/routers/music.py:365
+msgid "The release could not be saved. No changes were made."
+msgstr ""
+
+#: app/templates/fragments/music_detail.html:12
+#: app/templates/fragments/music_match.html:9
+msgid "Match MusicBrainz release"
+msgstr ""
+
+#: app/templates/fragments/music_match.html:16
+msgid "MusicBrainz release:"
+msgstr ""
+
+#: app/templates/fragments/music_match.html:19
+#, python-format
+msgid "Medium %(n)s"
+msgstr ""
+
+#: app/templates/fragments/music_match.html:19
+msgid "Track listing"
+msgstr ""
+
+#: app/templates/fragments/music_match.html:28
+msgid "Save attaches this release and its track listing. Tick only the catalogue fields you want to replace."
+msgstr ""
+
+#: app/templates/fragments/music_match.html:60
+msgid "Review"
+msgstr ""
+

@@ -1,13 +1,19 @@
 {% set may_edit_music = can_edit_item|default(false) %}
 <section class="mt-6 pt-6 border-t border-shelf-border" data-testid="music-release-detail">
-    <div class="flex items-center justify-between gap-3 mb-4">
+    <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
         <h2 class="text-sm font-semibold uppercase tracking-wider text-shelf-muted">Music release</h2>
-        {% if release and may_edit_music %}
-        <div class="flex items-center gap-2">
+        {% if may_edit_music %}
+        <div class="flex flex-wrap items-center gap-2">
+            {% if release and release.musicbrainz_release_id %}
             <form method="post" action="/api/music/items/{{ item.id }}/refresh">
                 <button type="submit" class="text-xs px-3 py-1.5 bg-shelf-hover text-shelf-muted rounded hover:text-white transition-colors">Refresh metadata</button>
             </form>
+            {% else %}
+            <a href="/music/item/{{ item.id }}" class="text-sm text-shelf-accent2 hover:text-shelf-accent">{{ _('Match MusicBrainz release') }}</a>
+            {% endif %}
+            {% if release %}
             <a href="/music/item/{{ item.id }}/edit" class="text-xs px-3 py-1.5 bg-shelf-accent/20 text-shelf-accent2 rounded hover:bg-shelf-accent/30 transition-colors">Edit copy</a>
+            {% endif %}
         </div>
         {% endif %}
     </div>
