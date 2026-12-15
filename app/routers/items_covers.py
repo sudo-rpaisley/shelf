@@ -307,7 +307,9 @@ async def cover_select(
         if cover_path:
             from app.services.librarything import selected_provenance
             provenance = selected_provenance(edition_isbn, edition_language)
-            with get_db() as db:
+            with get_db() as db, item_write._write_scope(db):
+                items_common.authorize_item_targets(db, [item_id], library_ids=library_ids)
+                item_artwork.checked_release(db, item_id, library_ids, url, artwork)
                 stage.store(db, cover_path, edition=provenance, library_ids=library_ids)
             resp = HTMLResponse("")
             resp.headers["HX-Trigger"] = items_common._toast_header("Cover updated")

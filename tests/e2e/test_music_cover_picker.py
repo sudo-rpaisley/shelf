@@ -63,6 +63,7 @@ def test_editor_previews_locally_and_saves_one_choice_with_dirty_fields(live_ser
     expect(button).to_have_attribute("aria-pressed", "true")
     expect(page.locator("[data-edit-cover-preview]")).to_have_attribute(
         "src", re.compile(rf".*/api/items/{item}/cover-thumbnail\?"))
+    page.locator("[data-edit-cover-preview]").evaluate("image => image.decode()")
     expect(page.locator("#title")).to_have_value("Zq Newly edited record")
     assert not posts
     with closing(sqlite3.connect(data / "shelf.db")) as db:
@@ -73,3 +74,30 @@ def test_editor_previews_locally_and_saves_one_choice_with_dirty_fields(live_ser
     assert posts == [f"{base}/api/items/{item}"]
     expect(page.get_by_role("heading", name="Zq Newly edited record", exact=True)).to_be_visible()
     assert (data / "covers" / f"{item}.gif").read_bytes() == _COVER_BACK
+
+    # An immediate removal changes the cover version and invalidates the
+    # entire gallery, including a selection awaiting the next multipart Save.
+    page.goto(f"{base}/item/{item}/edit")
+    page.locator("#title").fill("Still editing the record")
+    page.locator('a[href="#edit-artwork"]').click()
+    find = page.get_by_role("button", name="Find artwork", exact=True)
+    find.click()
+    button.press("Enter")
+    pending = page.locator('[name="cover_choice_artwork"]')
+    expect(pending).not_to_have_value("")
+    page.once("dialog", lambda dialog: dialog.accept())
+    page.get_by_role("button", name="Remove artwork", exact=True).click()
+    expect(pending).to_have_value("")
+    expect(page.locator('[name="cover_choice_url"]')).to_have_value("")
+    expect(button).to_have_count(0)
+    expect(page.locator('[data-edit-cover-preview]')).to_be_hidden()
+    expect(page.locator('[data-edit-cover-placeholder]')).to_be_visible()
+    expect(page.locator("#title")).to_have_value("Still editing the record")
+    find.click()
+    button.press("Enter")
+    expect(page.locator('[data-edit-cover-preview]')).to_be_visible()
+    page.get_by_test_id("save-btn").click()
+    page.wait_for_url(re.compile(rf"^{re.escape(base)}/item/{item}(?:\?.*)?$"))
+    with closing(sqlite3.connect(data / "shelf.db")) as db:
+        assert db.execute("SELECT title, cover_path FROM items WHERE id=?", (item,)).fetchone() == (
+            "Still editing the record", f"covers/{item}.gif")

@@ -20,6 +20,7 @@ function coverDrop() {
     return {
         dragging: false,
         preview: false,
+        removed: false,
         ownedPreview: '',
         releasePreview() {
             if (this.ownedPreview) URL.revokeObjectURL(this.ownedPreview);
@@ -27,6 +28,7 @@ function coverDrop() {
         },
         applyArtworkChoice(e) {
             this.releasePreview();
+            if (e.detail.removed) this.removed = true;
             this.preview = e.detail.url || false;
         },
         destroy() {

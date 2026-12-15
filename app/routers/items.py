@@ -15,7 +15,7 @@ from app import nav
 from app.auth import require_role
 
 logger = logging.getLogger(__name__)
-from app.config import MEDIA_TYPES, BOOK_MEDIA_TYPES, HTTP_TIMEOUT, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE, MAX_PAGE, canonical_media_type, status_labels
+from app.config import MEDIA_TYPES, BOOK_MEDIA_TYPES, MUSIC_MEDIA_TYPES, HTTP_TIMEOUT, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE, MAX_PAGE, canonical_media_type, status_labels
 from app.database import get_db, get_setting, gc_orphaned_series_meta
 from app.features import feature_enabled
 from app.routers.series import MAX_SERIES_NAME, _require_series_role
@@ -1218,7 +1218,10 @@ async def update_item(request: Request, item_id: int, _=Depends(require_catalogu
         cover_file = form.get("cover")
         # The manual URL button applies immediately through its own guarded
         # route. Do not guess which source a mixed Save intended to replace.
-        if sum((bool(choice_url), bool(getattr(cover_file, "filename", "")), bool(form.get("url")))) > 1:
+        # Multipart can carry bytes even when filename="". An empty file
+        # control, on the other hand, is sent by ordinary browser Saves.
+        has_upload = bool(getattr(cover_file, "filename", "") or getattr(cover_file, "size", 0))
+        if sum((bool(choice_url), has_upload, bool(form.get("url")))) > 1:
             return PlainTextResponse("Choose one cover source", status_code=400)
         if not choice_url and any(form.get(key) for key in ("cover_choice_edition_isbn", "cover_choice_edition_language")):
             return PlainTextResponse("Choose a cover before its edition", status_code=400)
@@ -1329,7 +1332,8 @@ async def _save_item_form(request, item_id, form, stage, downloaded, principal, 
             # stays with this transaction through publication and commit.
             rid = item_artwork.checked_release(db, item_id, library_ids, form["cover_choice_url"].strip(),
                                                form.get("cover_choice_artwork"), publishing=True)
-            if rid and fields.get("media_type", row["media_type"]) != row["media_type"]:
+            destination = canonical_media_type(fields.get("media_type", row["media_type"]))
+            if (rid and destination != row["media_type"]) or (not rid and destination in MUSIC_MEDIA_TYPES):
                 raise item_artwork.stale()
         old_series_name = row["series_name"]
         if {"series_name", "series_position"} & fields.keys():

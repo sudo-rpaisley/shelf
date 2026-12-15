@@ -260,6 +260,8 @@ def test_feature_off_keeps_manual_controls_and_refuses_choice(editor_client, db,
     assert not _choices(response) and "turned off" in response.text
     assert "cover-url" in response.text and "cover-upload" in response.text
     assert _select(editor_client, item, choice).status_code == 403
+    editor = editor_client.get(f"/item/{item}/edit").text
+    assert "Find artwork" not in editor and 'id="cover-input"' in editor and 'id="edit-cover-url"' in editor
     assert len(archive.calls) == 1
 
 
@@ -414,3 +416,61 @@ def test_archive_index_is_bounded_and_release_specific(editor_client, item, arch
     response = _search(editor_client, item)
     assert "unavailable" in response.text and not _choices(response)
     assert len(archive.calls) == 1
+
+
+@pytest.mark.parametrize("source", ["detail", "editor", "form retype"])
+def test_book_cover_cannot_follow_a_change_to_music(editor_client, db, monkeypatch, source):
+    item = _insert_item(db, title="A book", isbn=None)
+    db.commit()
+    url = "https://covers.openlibrary.org/b/id/123-L.jpg"
+
+    async def change_type(download_id, url, client):
+        if source != "form retype":
+            with database.get_db() as other:
+                other.execute("UPDATE items SET media_type='vinyl' WHERE id=?", (item,))
+        return covers.write_uploaded_cover(download_id, IMAGE)
+
+    download = AsyncMock(side_effect=change_type)
+    monkeypatch.setattr(covers, "_download_to_item", download)
+    if source == "detail":
+        response = _select(editor_client, item, {"url": url})
+    else:
+        data = {"cover_choice_url": url, "title": "Pending"}
+        if source == "form retype":
+            data["media_type"] = "vinyl"
+        response = editor_client.post(f"/api/items/{item}", data=data, follow_redirects=False)
+    download.assert_awaited_once()
+    assert response.status_code == 409 and not _files()
+    assert tuple(db.execute("SELECT title, media_type, cover_path FROM items WHERE id=?", (item,)).fetchone()) == (
+        "A book", "book" if source == "form retype" else "vinyl", None)
+
+
+@pytest.mark.parametrize("upload", [b"", IMAGE + b"also uploaded"])
+def test_multipart_save_empty_filename_and_commit_failure(editor_client, db, item, archive, monkeypatch, upload):
+    choice = _back(editor_client, item)
+    fields = {"cover_choice_url": BACK, "cover_choice_artwork": choice["artwork"], "title": "Pending"}
+    body = b"".join(f'--shelf\r\nContent-Disposition: form-data; name="{key}"\r\n\r\n{value}\r\n'.encode()
+                    for key, value in fields.items())
+    body += (b'--shelf\r\nContent-Disposition: form-data; name="cover"; filename=""\r\n'
+             b'Content-Type: image/jpeg\r\n\r\n' + upload + b'\r\n--shelf--\r\n')
+    before = _files(), _metadata(db, item)
+    commit = database._Connection._native_commit
+    installed = []
+
+    def fail_publication(conn):
+        if getattr(conn, "_transaction_resources", None):
+            installed.append((covers.COVERS_DIR / f"{item}.jpg").read_bytes())
+            raise sqlite3.OperationalError("multipart commit failure")
+        return commit(conn)
+
+    monkeypatch.setattr(database._Connection, "_native_commit", fail_publication)
+    headers = {"Content-Type": "multipart/form-data; boundary=shelf"}
+    if upload:
+        response = editor_client.post(f"/api/items/{item}", content=body, headers=headers)
+        assert response.status_code == 400 and response.text == "Choose one cover source"
+        assert len(archive.calls) == 1 and not installed
+    else:
+        with pytest.raises(sqlite3.OperationalError, match="multipart commit failure"):
+            editor_client.post(f"/api/items/{item}", content=body, headers=headers)
+        assert len(archive.calls) == 2 and installed == [NEW]
+    assert (_files(), _metadata(db, item)) == before
