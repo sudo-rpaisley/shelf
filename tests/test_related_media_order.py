@@ -32,7 +32,7 @@ def test_editor_sees_co_creator_before_the_cut_off_without_linking(editor_client
 
 def test_multiple_shared_creators_keep_each_result_once_and_ties_stable(db):
     source = _item(db, "Beacon", "Li Wu, Jo Moss - illustrations", subtitle="Home")
-    earlier = _item(db, "A Beacon", "Jo Moss")
+    earlier = _item(db, "Another Beacon", "Jo Moss")
     different = _item(db, "Beacon", "Li Wu", subtitle="Away")
     partial = _item(db, "Beacon", "Jo Mossley", subtitle="Home")
     ebook = _item(db, "Beacon", "Jo Moss, Li Wu", subtitle="Home", media_type="ebook")
@@ -44,6 +44,12 @@ def test_multiple_shared_creators_keep_each_result_once_and_ties_stable(db):
     assert [row["id"] for row in results] == [ebook, first, second, different, partial, earlier]
     blank = media_groups.search_candidates(db, source, "   ")
     assert [row["id"] for row in blank] == [first, second, ebook, different, partial]
+
+    # The fork drops leading articles for loose matches, but the shared
+    # creator boost still needs the whole title.
+    article = _item(db, "A Beacon", "Jo Moss", subtitle="Home")
+    blank = media_groups.search_candidates(db, source, "")
+    assert [row["id"] for row in blank] == [first, second, ebook, article, different, partial]
 
 
 @pytest.mark.parametrize(("credit", "other"), [
