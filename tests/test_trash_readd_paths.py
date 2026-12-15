@@ -416,9 +416,11 @@ class TestCatalogueBookAddRestores:
         trash_item(db, item_id)
         db.commit()
 
-        with _provider_says():
+        with _provider_says(), patch.object(items_catalog.covers, "download_cover", return_value=None) as cover:
             resp = editor_client.post(
                 "/api/books/add", data={"isbn": ISBN, "media_type": "book"})
+        cover.assert_awaited_once()
+        assert cover.await_args.args[1] == ISBN
 
         assert resp.status_code == 200
         assert 'data-scan-status="restored"' in resp.text
@@ -769,9 +771,13 @@ class TestMusicBarcodeRestoreKeepsItsRelease:
                 "musicbrainz_release_id": self.OTHER, "title": "Reissue",
                 "barcode": UPC, "label": "Provider Label"})
         monkeypatch.setattr(musicbrainz, "lookup_release", _lookup)
-        return admin_client.post(
+        artwork = AsyncMock(return_value=provider_result.found("coverartarchive", []))
+        monkeypatch.setattr(musicbrainz, "cover_art", artwork)
+        response = admin_client.post(
             "/api/music/add", data={"release_id": self.OTHER, "media_type": "cd"},
             follow_redirects=False)
+        artwork.assert_awaited_once()
+        return response
 
     def _release_of(self, db, item_id):
         return db.execute(

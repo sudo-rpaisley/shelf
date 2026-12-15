@@ -188,6 +188,8 @@ class TestMusicAddWishlistMode:
         async def _lookup_release(release_id, client):
             return provider_result.found("musicbrainz", _MUSIC_RELEASE)
         monkeypatch.setattr(musicbrainz, "lookup_release", _lookup_release)
+        artwork = AsyncMock(return_value=provider_result.found("coverartarchive", []))
+        monkeypatch.setattr(musicbrainz, "cover_art", artwork)
 
         resp = editor_client.post(
             "/api/music/add",
@@ -197,6 +199,8 @@ class TestMusicAddWishlistMode:
                 "owned": "0",
             },
         )
+        artwork.assert_awaited_once()
+        assert artwork.await_args.args[0] == _MUSIC_RELEASE["musicbrainz_release_id"]
         assert resp.status_code in (200, 303)
 
         row = db.execute(
