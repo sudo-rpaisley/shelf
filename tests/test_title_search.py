@@ -864,11 +864,15 @@ class TestTheRetiredKidsBookAlias:
             return (meta, "openlibrary", {}, provider_result.found("openlibrary", meta))
 
         monkeypatch.setattr(items_common, "_lookup_metadata", _lookup)
+        cover = AsyncMock(return_value=None)
+        monkeypatch.setattr(items_common.covers, "download_cover", cover)
 
         resp = admin_client.post(
             "/api/books/add",
             data={"isbn": "9780306406157", "media_type": "kids_book"},
         )
+        cover.assert_awaited_once()
+        assert cover.await_args.args[1] == "9780306406157"
 
         assert resp.status_code == 200
         assert "Unrecognised media type" not in resp.text
@@ -879,7 +883,11 @@ class TestTheRetiredKidsBookAlias:
         assert row["media_type"] == "book"
 
     def test_title_search_does_not_refuse_it(self, admin_client):
-        resp = admin_client.get("/api/title-search", params={
-            "q": "moon", "media_type": "kids_book",
-        })
+        with respx.mock(assert_all_mocked=True, assert_all_called=True) as stub:
+            query = stub.get("https://openlibrary.org/search.json", params={"q": "moon"})
+            query.respond(200, json={"docs": []})
+            resp = admin_client.get("/api/title-search", params={
+                "q": "moon", "media_type": "kids_book",
+            })
+            assert query.call_count == 1
         assert resp.status_code == 200

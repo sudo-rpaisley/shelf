@@ -1,4 +1,5 @@
 from pathlib import Path
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -77,6 +78,9 @@ async def test_full_sync_honours_exclusions_and_persists_candidates(db, monkeypa
     monkeypatch.setattr(komga_sync.komga_libraries, "fetch_libraries", fake_libraries)
     monkeypatch.setattr(komga_sync.komga_books, "fetch_library_candidates", fake_candidates)
     monkeypatch.setattr(komga_sync, "_ingest_cover", no_cover)
+    # The app can register a second, independent provider call after sync.
+    series = AsyncMock(return_value=None)
+    monkeypatch.setattr(komga_sync, "_series_enricher", series)
 
     progress = []
 
@@ -84,6 +88,7 @@ async def test_full_sync_honours_exclusions_and_persists_candidates(db, monkeypa
         progress.append((current, total, title, status))
 
     stats = await komga_sync.sync(on_progress=callback)
+    series.assert_awaited_once_with("https://komga.example", "secret")
 
     assert stats == {"created": 1, "added": 1, "adopted": 0, "updated": 0,
                      "unchanged": 0, "skipped": 0, "in_trash": 0, "errors": 0,

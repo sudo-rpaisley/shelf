@@ -14,6 +14,12 @@ release attestation validates this candidate.
 
 ## [Unreleased]
 
+### Added
+
+- Editors can review an exact MusicBrainz pressing for an existing unbound
+  music item. Save attaches its tracks and replaces only the selected catalogue
+  fields. Copies, artwork and Discogs selections stay with the item.
+
 ### Integration candidate (unreleased; verification pending)
 
 - Reconcile modern upstream capabilities with fork libraries, private activity,

@@ -11,7 +11,8 @@ import json
 from datetime import datetime, timedelta, timezone
 from functools import wraps
 
-from app.services.catalogue_security import require_item_role
+from app.services import libraries
+from app.services.catalogue_security import current_actor, require_item_role
 from app.services.item_write import _write_scope
 
 
@@ -258,6 +259,10 @@ def _link_release_group_siblings(db, item_id: int, release_group_id: str | None)
         (release_group_id, item_id),
     ).fetchall()
     for row in siblings:
+        # A visible sibling in a different library may be read-only. A match
+        # in one library must not create a relationship in another.
+        if current_actor() and libraries.item_library_id(db, row["item_id"]) != libraries.item_library_id(db, item_id):
+            continue
         a, b = sorted((item_id, row["item_id"]))
         db.execute(
             "INSERT OR IGNORE INTO item_links (item_a_id, item_b_id, link_type) "
@@ -266,14 +271,9 @@ def _link_release_group_siblings(db, item_id: int, release_group_id: str | None)
         )
 
 
-def get_release(db, item_id: int) -> dict | None:
-    """Hydrate one music release including media, tracks and identifiers."""
-    row = db.execute(
-        "SELECT mr.* FROM music_releases mr JOIN items_live i ON i.id = mr.item_id WHERE mr.item_id = ?", (item_id,)
-    ).fetchone()
-    if not row:
-        return None
-    release = dict(row)
+def get_media(db, item_id: int) -> list[dict]:
+    """Tracks can exist on a manually catalogued item before a release does."""
+    require_item_role(db, item_id, "viewer")
     media_rows = db.execute(
         "SELECT * FROM music_media WHERE item_id = ? ORDER BY position, id",
         (item_id,),
@@ -289,7 +289,30 @@ def get_release(db, item_id: int) -> dict | None:
             ).fetchall()
         ]
         media.append(medium)
-    release["media"] = media
+    return media
+
+
+def get_identifiers(db, item_id: int) -> list[dict]:
+    require_item_role(db, item_id, "viewer")
+    return [
+        dict(identifier)
+        for identifier in db.execute(
+            "SELECT * FROM music_identifiers WHERE item_id = ? "
+            "ORDER BY identifier_type COLLATE NOCASE, value COLLATE NOCASE, id",
+            (item_id,),
+        ).fetchall()
+    ]
+
+
+def get_release(db, item_id: int) -> dict | None:
+    """Hydrate one music release including media, tracks and identifiers."""
+    row = db.execute(
+        "SELECT mr.* FROM music_releases mr JOIN items_live i ON i.id = mr.item_id WHERE mr.item_id = ?", (item_id,)
+    ).fetchone()
+    if not row:
+        return None
+    release = dict(row)
+    release["media"] = get_media(db, item_id)
     for field in ("discogs_genres", "discogs_styles"):
         raw = release.get(field)
         try:
@@ -309,14 +332,7 @@ def get_release(db, item_id: int) -> dict | None:
             release[field] = None
         release["discogs_genres"] = release["discogs_styles"] = []
 
-    identifiers = [
-        dict(identifier)
-        for identifier in db.execute(
-            "SELECT * FROM music_identifiers WHERE item_id = ? "
-            "ORDER BY identifier_type COLLATE NOCASE, value COLLATE NOCASE",
-            (item_id,),
-        ).fetchall()
-    ]
+    identifiers = get_identifiers(db, item_id)
     release["identifiers"] = [
         identifier for identifier in identifiers if identifier.get("source") != "discogs"
     ]

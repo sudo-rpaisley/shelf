@@ -12,6 +12,8 @@ Every row is trashed through `item_write.trash_item` — no route writes
 written" reads the database, not the stats (G85).
 """
 
+from unittest.mock import AsyncMock
+
 import pytest
 
 from app.database import get_db
@@ -226,8 +228,12 @@ class TestKomgaSyncLoop:
         monkeypatch.setattr(komga_sync.komga_books, "fetch_library_candidates",
                             fake_candidates)
         monkeypatch.setattr(komga_sync, "_ingest_cover", spy_cover)
+        # Keep the separately registered series fetch out of the trash test.
+        series = AsyncMock(return_value=None)
+        monkeypatch.setattr(komga_sync, "_series_enricher", series)
 
         stats = await komga_sync.sync()
+        series.assert_awaited_once_with("https://komga.example", "k")
 
         assert stats["errors"] == 0
         assert stats["in_trash"] == 1

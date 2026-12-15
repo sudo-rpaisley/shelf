@@ -170,7 +170,12 @@ def test_legacy_restore_uses_native_lifecycle_and_private_wishlist(
     item_id = _insert_item(db, title="Stored legacy title", isbn=ISBN, media_type="kids_book", owned=0)
     item_write.trash_item(db, item_id)
     db.commit()
-    response = _submit(editor_client, surface, tags="restored tag", reading_status="reading")
+    # A manually restored ISBN with no stored image tries the cover ladder.
+    with patch("app.routers.items.covers.download_cover", new=AsyncMock(return_value=None)) as cover:
+        response = _submit(editor_client, surface, tags="restored tag", reading_status="reading")
+    if surface == "manual":
+        cover.assert_awaited_once()
+        assert cover.await_args.args[1] == ISBN
 
     assert response.status_code == 200
     assert _status(response, surface) == "restored"
