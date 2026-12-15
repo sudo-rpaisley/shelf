@@ -250,10 +250,10 @@ def _match_item(db, request, item_id):
     release = music_catalog.get_release(db, item_id)
     if release and release["musicbrainz_release_id"]:
         raise HTTPException(409, i18n.gettext("This item already has a MusicBrainz release."))
-    metadata = release or {
-        "media": music_catalog.get_media(db, item_id),
-        "identifiers": music_catalog.get_identifiers(db, item_id),
-    }
+    # Expired Discogs cache entries are hidden by get_release, but their
+    # identifiers can still determine the selected pressing.
+    metadata = {"release": release or {"media": music_catalog.get_media(db, item_id)},
+                "stored_identifiers": music_catalog.get_identifiers(db, item_id)}
     library_id = libraries.item_library_id(db, item_id)
     return item, release, music_match.fingerprint(user, library_id, item, metadata)
 

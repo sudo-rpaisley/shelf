@@ -155,6 +155,21 @@ def test_changing_discogs_choice_invalidates_review_even_without_a_release_row(e
     assert music_catalog.get_identifiers(db, item)[0]["value"] == "91"
 
 
+def test_hidden_discogs_choice_invalidates_an_unbound_release_review(editor_client, db, item, provider):
+    _local_release(db, item, "Original track")
+    db.commit()
+    token = _preview(editor_client, item)
+    music_catalog.add_identifier(db, item, "discogs_release_id", "99", source="discogs")
+    db.commit()
+    before = music_catalog.get_release(db, item)
+    assert not before["discogs_fresh"] and not before["discogs_identifiers"]
+    assert music_catalog.selected_discogs_release_id(db, item) == 99
+    assert _save(editor_client, item, token, "title").status_code == 409
+    assert music_catalog.get_release(db, item) == before
+    assert music_catalog.selected_discogs_release_id(db, item) == 99
+    assert db.execute("SELECT title FROM items WHERE id=?", (item,)).fetchone()[0] == "My pressing"
+
+
 @pytest.mark.parametrize("change", ["insert", "edit"])
 def test_stale_media_without_release(editor_client, db, item, provider, change):
     def add_track(title):
