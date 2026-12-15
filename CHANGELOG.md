@@ -19,6 +19,10 @@ release attestation validates this candidate.
 - Editors can review an exact MusicBrainz pressing for an existing unbound
   music item. Save attaches its tracks and replaces only the selected catalogue
   fields. Copies, artwork and Discogs selections stay with the item.
+- **Find cover** on a music item shows front, back and disc artwork for the
+  exact saved MusicBrainz release. Choose one cover from the Cover Art Archive,
+  paste an image URL or upload a file. In the editor, **Find artwork** previews
+  your selection until you save your changes.
 
 ### Integration candidate (unreleased; verification pending)
 

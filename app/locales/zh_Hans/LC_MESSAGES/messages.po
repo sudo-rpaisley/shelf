@@ -3600,3 +3600,35 @@ msgstr ""
 msgid "Review"
 msgstr ""
 
+#: app/routers/item_artwork.py:43
+msgid "This artwork choice has expired or the item has changed. Open Find cover again."
+msgstr ""
+
+#: app/routers/items_covers.py:130
+msgid "Use Find cover on the item page to see artwork for the saved release."
+msgstr ""
+
+#: app/routers/items_covers.py:181
+msgid "No valid MusicBrainz release is saved for this item."
+msgstr ""
+
+#: app/routers/items_covers.py:188
+msgid "No artwork found for this release."
+msgstr ""
+
+#: app/routers/items_covers.py:190
+msgid "The Cover Art Archive is unavailable. Try again later."
+msgstr ""
+
+#: app/services/music_cover_picker.py:78
+msgid "Front"
+msgstr ""
+
+#: app/services/music_cover_picker.py:80
+msgid "Back"
+msgstr ""
+
+#: app/services/music_cover_picker.py:82
+msgid "Disc"
+msgstr ""
+

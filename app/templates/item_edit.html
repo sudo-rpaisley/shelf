@@ -38,6 +38,7 @@
         {% include "fragments/csrf_field.html" %}
         <input type="hidden" name="from" value="{{ back.key }}">
         <input type="hidden" name="cover_choice_url" value="">
+        <input type="hidden" name="cover_choice_artwork" value="">
         <input type="hidden" name="cover_choice_edition_isbn" value="">
         <input type="hidden" name="cover_choice_edition_language" value="">
         <section id="edit-general" x-show="is('general')" data-testid="edit-section-general" class="bg-shelf-card rounded-xl border border-shelf-border p-6 space-y-4">
@@ -61,14 +62,19 @@
             <h2 class="text-lg font-semibold">{{ _('Artwork') }}</h2>
             <div x-data="coverDrop" @edit-artwork-choice="applyArtworkChoice($event)" class="space-y-4">
                 <div class="flex flex-wrap items-start gap-4">
-                    {% if item.cover_path %}<img :src="preview || '/{{ item.cover_path }}'" data-edit-cover-preview class="w-32 h-48 object-cover rounded-lg" alt="{{ _('Current artwork') }}" data-cover-shape="{{ cover_shape(item.media_type) }}">{% else %}<img x-show="preview" :src="preview" data-edit-cover-preview class="w-32 h-48 object-cover rounded-lg" alt="{{ _('Artwork preview') }}" style="display:none" data-cover-shape="{{ cover_shape(item.media_type) }}"><div x-show="!preview" data-edit-cover-placeholder class="w-32 h-48 bg-shelf-hover rounded-lg flex items-center justify-center text-sm text-shelf-muted" data-cover-shape="{{ cover_shape(item.media_type) }}">{{ _('No artwork') }}</div>{% endif %}
+                    {% if item.cover_path %}
+                    <img x-show="preview || !removed" :src="preview || '/{{ item.cover_path }}'" data-edit-cover-preview class="w-32 h-48 object-cover rounded-lg" alt="{{ _('Current artwork') }}" data-cover-shape="{{ cover_shape(item.media_type) }}">
+                    {% else %}
+                    <img x-show="preview" :src="preview" data-edit-cover-preview class="w-32 h-48 object-cover rounded-lg" alt="{{ _('Artwork preview') }}" style="display:none" data-cover-shape="{{ cover_shape(item.media_type) }}">
+                    {% endif %}
+                    {% if not item.cover_path or is_music %}<div x-show="{% if item.cover_path %}removed && {% endif %}!preview" data-edit-cover-placeholder class="w-32 h-48 bg-shelf-hover rounded-lg flex items-center justify-center text-sm text-shelf-muted" data-cover-shape="{{ cover_shape(item.media_type) }}">{{ _('No artwork') }}</div>{% endif %}
                     <div class="space-y-2">
-                        <button type="button" hx-get="/api/items/{{ item.id }}/cover-search?editor=1" hx-target="#cover-candidates" hx-swap="innerHTML" class="px-3 py-2 bg-shelf-hover border border-shelf-border rounded-lg text-sm">{{ _('Find artwork') }}</button>
-                        {% if not item.cover_path and (item.isbn or (item.asin and item.media_type == 'audiobook')) %}<button type="button" data-edit-cover-retry class="px-3 py-2 bg-shelf-hover border border-shelf-border rounded-lg text-sm">{{ _('Retry automatic lookup') }}</button>{% endif %}
+                        {% if not is_music or feature_on('music') %}<button type="button" hx-get="/api/items/{{ item.id }}/cover-search?editor=1" hx-target="#cover-candidates" hx-swap="innerHTML" class="px-3 py-2 bg-shelf-hover border border-shelf-border rounded-lg text-sm">{{ _('Find artwork') }}</button>{% endif %}
+                        {% if not is_music and not item.cover_path and (item.isbn or (item.asin and item.media_type == 'audiobook')) %}<button type="button" data-edit-cover-retry class="px-3 py-2 bg-shelf-hover border border-shelf-border rounded-lg text-sm">{{ _('Retry automatic lookup') }}</button>{% endif %}
                         {% if item.cover_path %}<button type="button" data-edit-cover-remove class="px-3 py-2 border border-shelf-border text-shelf-error rounded-lg text-sm">{{ _('Remove artwork') }}</button>{% endif %}
                     </div>
                 </div>
-                <div id="cover-candidates"></div>
+                <div id="cover-candidates" {% if is_music %}data-music-artwork{% endif %}></div>
                 <label for="cover-input" class="block text-sm text-shelf-muted">{{ _('Upload from this device') }}</label>
                 <div @dragover.prevent="dragging = true" @dragleave="dragging = false" @drop.prevent="handleDrop($event)" :class="dragging ? 'border-shelf-accent' : 'border-shelf-border'" class="border-2 border-dashed rounded-lg p-4">
                     <input id="cover-input" type="file" name="cover" accept="image/jpeg,image/png,image/gif,image/webp" x-ref="coverInput" @change="handleFile($event)" class="block w-full min-w-0 text-sm text-shelf-muted">

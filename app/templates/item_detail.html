@@ -17,7 +17,13 @@
                     {% else %}<div class="h-72 bg-shelf-hover rounded-lg flex flex-col items-center justify-center gap-2 text-shelf-muted" data-cover-shape="{{ cover_shape(item.media_type) }}"><span>{{ _('No Cover') }}</span>
                         {% if can_edit and not is_music and (item.isbn or (item.asin and item.media_type == 'audiobook')) %}<button type="button" hx-post="/api/items/{{ item.id }}/retry-cover" hx-swap="none" data-after-request="reload" class="text-xs px-3 py-1 bg-shelf-accent/20 text-shelf-accent2 rounded-sm">{{ _('Retry ISBN') if item.isbn else _('Retry ASIN') }}</button>{% endif %}
                     </div>{% endif %}
-                    {% if can_edit %}{% if is_music %}<div class="flex flex-col gap-1 mt-2" data-testid="music-artwork-controls"><a href="/item/{{ item.id }}/edit#edit-artwork" class="text-xs px-3 py-1 bg-shelf-accent/20 text-shelf-accent2 rounded-sm">{{ _('Change artwork') }}</a></div>{% else %}<div class="flex flex-col gap-1 mt-2" data-testid="cover-controls"><button type="button" hx-get="/api/items/{{ item.id }}/cover-search" hx-target="#cover-candidates" hx-swap="innerHTML" class="text-xs px-3 py-1 bg-shelf-accent/20 text-shelf-accent2 rounded-sm">{{ _('Find cover') }}</button></div><div id="cover-candidates"></div>{% endif %}{% endif %}
+                    {% if can_edit %}
+                    <div class="flex flex-col gap-1 mt-2" {% if is_music %}data-testid="music-artwork-controls"{% else %}data-testid="cover-controls"{% endif %}>
+                        {% if is_music %}<a href="/item/{{ item.id }}/edit#edit-artwork" class="text-xs px-3 py-1 bg-shelf-accent/20 text-shelf-accent2 rounded-sm">{{ _('Change artwork') }}</a>{% endif %}
+                        {% if not is_music or feature_on('music') %}<button type="button" hx-get="/api/items/{{ item.id }}/cover-search" hx-target="#cover-candidates" hx-swap="innerHTML" class="text-xs px-3 py-1 bg-shelf-accent/20 text-shelf-accent2 rounded-sm">{{ _('Find cover') }}</button>{% endif %}
+                    </div>
+                    <div id="cover-candidates"></div>
+                    {% endif %}
                 </div>
                 <div class="flex-1 min-w-0">
                     <div class="flex flex-wrap items-center gap-2 mb-2 text-xs">

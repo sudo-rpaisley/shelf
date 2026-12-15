@@ -11,7 +11,7 @@ from uuid import uuid4
 
 import httpx
 
-from app.config import COVERS_DIR
+from app.config import COVERS_DIR, MUSIC_MEDIA_TYPES
 from app.services import audnexus, book_cover_search, igdb, national, outbound, porbase, provider_result, tmdb
 from app.services.transaction_resources import cover_publication_guard
 
@@ -166,7 +166,8 @@ ALLOWED_COVER_DOMAINS = {
 # Suffix-matched domains (subdomain rotates): covers.openlibrary.org and the
 # Cover Art Archive serve images via Internet Archive hosts such as
 # ia800505.us.archive.org.
-ALLOWED_COVER_SUFFIXES = (".us.archive.org",)
+ALLOWED_COVER_SUFFIXES = (".us.archive.org", ".ca.archive.org")
+_DOWNLOAD_MIN_SIZE = 1000
 
 
 async def download_cover(item_id: int, isbn: str | None, cover_url: str | None, cover_id: int | None, client: httpx.AsyncClient, hardcover_cover_url: str | None = None) -> str | None:
@@ -518,7 +519,8 @@ async def search_covers(
     `sqlite3.Row` in production and a plain dict in tests, so optional columns
     are read through `_col`.
 
-    Anything not in `MEDIA_TYPE_PROVIDERS` — an unrecognised string, `None`,
+    Music needs the item page's exact release. Otherwise anything not in
+    `MEDIA_TYPE_PROVIDERS` — an unrecognised string, `None`,
     or `""` — takes the book branch. `media_type` has no CHECK constraint in
     the schema (`app/database.py:19`), so that default is load-bearing: an
     unknown value must reach the book path, not raise.
@@ -527,6 +529,10 @@ async def search_covers(
     so the post-redirect allowlist re-check stays on the path. No provider
     fetches an image itself.
     """
+    if _col(item, "media_type") in MUSIC_MEDIA_TYPES:
+        # A free-text search (including Cover Review) must never interpret
+        # a music title or catalogue number as a book.
+        return provider_result.no_match("coverartarchive")
     provider = MEDIA_TYPE_PROVIDERS.get(_col(item, "media_type") or "")
     if provider == "tmdb":
         return await _tmdb_candidates(item, query, client, creds)
@@ -774,7 +780,7 @@ async def _download(url: str, dest, client: httpx.AsyncClient) -> bool:
             return False
         content = resp.content
         # Open Library returns a 1x1 pixel for missing covers
-        if len(content) < 1000 or len(content) > MAX_COVER_SIZE:
+        if len(content) < _DOWNLOAD_MIN_SIZE or len(content) > MAX_COVER_SIZE:
             logger.debug("Cover download rejected for %s: size=%d bytes", url, len(content))
             return False
         try:

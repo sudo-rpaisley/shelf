@@ -45,13 +45,19 @@ function editArtworkChoiceField(form, name) {
 
 function editArtworkSetChoice(root, form, choice, button) {
     editArtworkChoiceField(form, 'cover_choice_url').value = choice.url || '';
+    editArtworkChoiceField(form, 'cover_choice_artwork').value = choice.artwork || '';
     editArtworkChoiceField(form, 'cover_choice_edition_isbn').value = choice.edition_isbn || '';
     editArtworkChoiceField(form, 'cover_choice_edition_language').value = choice.edition_language || '';
     root.querySelectorAll('[data-edit-cover-select-url]').forEach(function (candidate) {
         candidate.setAttribute('aria-pressed', candidate === button ? 'true' : 'false');
     });
     var host = form.querySelector('[x-data="coverDrop"]');
-    if (choice.url && host) host.dispatchEvent(new CustomEvent('edit-artwork-choice', {detail: choice}));
+    if (choice.url && host) {
+        // Archive previews go through the same authenticated, paced endpoint
+        // as the gallery. Only the multipart Save needs the full-size URL.
+        var preview = choice.artwork ? {url: button.querySelector('img').src} : choice;
+        host.dispatchEvent(new CustomEvent('edit-artwork-choice', {detail: preview}));
+    }
 }
 
 function installEditArtworkControls() {
@@ -61,6 +67,17 @@ function installEditArtworkControls() {
     if (!itemId) return;
     var form = root.querySelector('#item-edit-form');
     var revision = 0;
+    var gallery = root.querySelector('[data-music-artwork]');
+
+    // A successful immediate write invalidates every archive signature, even
+    // a choice made while that write was outstanding. Keep pending uploads.
+    function clearArchive() {
+        if (!gallery) return false;
+        gallery.replaceChildren();
+        if (!editArtworkChoiceField(form, 'cover_choice_artwork').value) return false;
+        editArtworkSetChoice(root, form, {});
+        return true;
+    }
 
     // A later upload supersedes the pending provider choice and its provenance.
     var upload = root.querySelector('#cover-input');
@@ -159,10 +176,12 @@ function installEditArtworkControls() {
             requests.delete(xhr);
             if (!connectedEditor() || detail.successful !== true || detail.failed || typeof xhr.status !== 'number' || xhr.status < 200 || xhr.status >= 300 ||
                 !editArtworkToastSucceeded(xhr.getResponseHeader('HX-Trigger')) || typeof request.value !== 'string' ||
-                !request.value.trim() || urlInput.value !== request.value) return;
-            urlInput.value = '';
+                !request.value.trim()) return;
+            var staleChoice = clearArchive();
+            if (urlInput.value === request.value) urlInput.value = '';
+            else if (!staleChoice) return;
             // A newer provider/file choice must survive a late manual result.
-            if (revision !== request.revision) return;
+            if (revision !== request.revision && !staleChoice) return;
             if (upload) upload.value = '';
             editArtworkSetChoice(root, form, {});
             revision += 1;
@@ -181,6 +200,14 @@ function installEditArtworkControls() {
                 if (!editArtworkSucceeded(response)) {
                     editArtworkNotice('Could not remove artwork', 'error');
                     return;
+                }
+                if (gallery) {
+                    revision += 1;
+                    clearArchive();
+                    if (!upload || !upload.files.length) {
+                        var host = form.querySelector('[x-data="coverDrop"]');
+                        host.dispatchEvent(new CustomEvent('edit-artwork-choice', {detail: {removed: true}}));
+                    }
                 }
                 editArtworkNotice(t('Artwork removed. Your other edits are still unsaved.'), 'success');
             } catch (err) {
