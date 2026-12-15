@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 from typing import Any
 from urllib.parse import quote
 
@@ -29,6 +30,7 @@ logger = logging.getLogger(__name__)
 # Like the barcode lookup, the isolated browser server uses a local fixture.
 MUSICBRAINZ_BASE = os.environ.get("SHELF_MUSICBRAINZ_URL") or "https://musicbrainz.org/ws/2"
 COVER_ART_BASE = "https://coverartarchive.org"
+_ARCHIVE_INDEX_LIMIT = 2 * 1024 * 1024
 USER_AGENT = "Shelf/1.0 (https://github.com/sudo-rpaisley/shelf)"
 
 # A release lookup with recordings returns the hierarchy Shelf persists:
@@ -321,6 +323,57 @@ async def lookup_release(
     return result.with_payload(normalise_release(result.payload))
 
 
+def cover_art_base() -> str:
+    return (os.environ.get("SHELF_COVERART_URL") or COVER_ART_BASE).rstrip("/")
+
+
+def _https(url):
+    # The archive can return http:// URLs for images served over HTTPS.
+    return "https://" + url[7:] if isinstance(url, str) and url.startswith("http://") else url
+
+
+def archive_file(url: httpx.URL, release_id: str, *, index=False) -> bool:
+    """CAA redirects through the Internet Archive download and storage hosts."""
+    if url.scheme != "https" or url.port or url.userinfo:
+        return False
+    if url.host == "archive.org":
+        prefix = "/download/"
+    elif url.host.endswith((".ca.archive.org", ".us.archive.org")):
+        prefix = r"/(?:[0-9]+/)?items/"
+    else:
+        return False
+    filename = r"index\.json" if index else r"[\w-]+\.(?:jpg|jpeg|png|webp|gif)"
+    return bool(re.fullmatch(rf"{prefix}mbid-{re.escape(release_id)}/{filename}", url.path))
+
+
+async def _archive_index(client, release_id):
+    url = f"{cover_art_base()}/release/{quote(release_id, safe='')}"
+    provider = "coverartarchive"
+    try:
+        for _ in range(5):
+            response, body = await outbound.fetch_capped(
+                client, url, max_bytes=_ARCHIVE_INDEX_LIMIT, headers=_headers(), timeout=15, follow_redirects=False,
+            )
+            if response.is_redirect and response.next_request:
+                if not archive_file(response.next_request.url, release_id, index=True):
+                    break
+                url = str(response.next_request.url)
+                continue
+            classified = provider_result.classify_response(provider, response)
+            if classified is not None:
+                # Only a 404 means an empty index. This fork's generic
+                # classifier also returns no_match for service failures.
+                if classified.outcome == "no_match" and response.status_code != 404:
+                    return provider_result.transport_failed(provider)
+                return classified
+            if body:
+                return provider_result.found(provider, json.loads(body), status=response.status_code)
+            break
+    except (httpx.HTTPError, httpx.InvalidURL, ValueError, RecursionError):
+        logger.debug("Archive index unavailable", exc_info=True)
+    return provider_result.transport_failed(provider)
+
+
 async def cover_art(
     release_id: str, client: httpx.AsyncClient
 ) -> provider_result.ProviderResult:
@@ -328,35 +381,39 @@ async def cover_art(
     release_id = (release_id or "").strip()
     if not release_id:
         return provider_result.no_match("coverartarchive")
-    result = await _request_json(
-        client,
-        f"{COVER_ART_BASE}/release/{quote(release_id, safe='')}",
-        provider="coverartarchive",
-    )
+    result = await _archive_index(client, release_id)
     if not result.found:
         # CAA uses 404 to mean the release has no submitted artwork.
         if result.status == 404:
             return provider_result.found("coverartarchive", [], status=404)
         return result
 
-    images = result.payload.get("images") or []
+    if not isinstance(result.payload, dict) or not isinstance(result.payload.get("images"), list):
+        return provider_result.transport_failed("coverartarchive")
+    if "release" in result.payload and _https(result.payload["release"]) != f"https://musicbrainz.org/release/{release_id}":
+        return provider_result.transport_failed("coverartarchive")
+    images = result.payload["images"]
     candidates: list[dict] = []
     for image in images:
-        if not isinstance(image, dict):
+        if not isinstance(image, dict) or not isinstance(image.get("image"), str):
             continue
         thumbnails = image.get("thumbnails") or {}
-        full = image.get("image")
-        thumb = thumbnails.get("500") or thumbnails.get("250") or full
+        if not isinstance(thumbnails, dict) or not isinstance(image.get("types", []), list):
+            continue
+        thumbnails = {k: v for k, v in thumbnails.items() if isinstance(v, str)}
+        full = _https(image["image"])
+        thumb = _https(thumbnails.get("500") or thumbnails.get("250") or full)
         if not full:
             continue
-        types = image.get("types") or []
         candidates.append({
             "url": full,
             "thumbnail": thumb,
-            "front": bool(image.get("front")),
-            "back": bool(image.get("back")),
-            "types": [str(v) for v in types],
-            "comment": image.get("comment") or "",
+            "cover_url": _https(thumbnails.get("1200") or thumbnails.get("500")
+                                or thumbnails.get("large") or full),
+            "front": image.get("front") is True,
+            "back": image.get("back") is True,
+            "types": [v for v in image.get("types", []) if isinstance(v, str)],
+            "comment": image["comment"] if isinstance(image.get("comment"), str) else "",
             "source": "Cover Art Archive",
         })
     # Front artwork first, without discarding back/booklet/media scans.

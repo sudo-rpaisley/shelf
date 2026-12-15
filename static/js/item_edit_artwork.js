@@ -45,13 +45,19 @@ function editArtworkChoiceField(form, name) {
 
 function editArtworkSetChoice(root, form, choice, button) {
     editArtworkChoiceField(form, 'cover_choice_url').value = choice.url || '';
+    editArtworkChoiceField(form, 'cover_choice_artwork').value = choice.artwork || '';
     editArtworkChoiceField(form, 'cover_choice_edition_isbn').value = choice.edition_isbn || '';
     editArtworkChoiceField(form, 'cover_choice_edition_language').value = choice.edition_language || '';
     root.querySelectorAll('[data-edit-cover-select-url]').forEach(function (candidate) {
         candidate.setAttribute('aria-pressed', candidate === button ? 'true' : 'false');
     });
     var host = form.querySelector('[x-data="coverDrop"]');
-    if (choice.url && host) host.dispatchEvent(new CustomEvent('edit-artwork-choice', {detail: choice}));
+    if (choice.url && host) {
+        // Archive previews go through the same authenticated, paced endpoint
+        // as the gallery. Only the multipart Save needs the full-size URL.
+        var preview = choice.artwork ? {url: button.querySelector('img').src} : choice;
+        host.dispatchEvent(new CustomEvent('edit-artwork-choice', {detail: preview}));
+    }
 }
 
 function installEditArtworkControls() {

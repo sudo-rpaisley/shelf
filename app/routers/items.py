@@ -20,7 +20,7 @@ from app.database import get_db, get_setting, gc_orphaned_series_meta
 from app.features import feature_enabled
 from app.routers.series import MAX_SERIES_NAME, _require_series_role
 from app.routers import checkouts, items_common, item_barcode_edit, library_access, user_state_items, items_magazines
-from app.routers import items_scan_modes, scan_inventory
+from app.routers import item_artwork, items_scan_modes, scan_inventory
 from app.routers import periodicals as periodicals_router
 from app.routers.items_common import SORT_OPTIONS  # re-exported for pages.py
 from app.services import isbn as isbn_svc
@@ -1208,10 +1208,13 @@ async def update_item(request: Request, item_id: int, _=Depends(require_catalogu
     form = await request.form()
     principal = dict(request.state.user)
     try:
+        choice_url = (form.get("cover_choice_url") or "").strip()
+        artwork = form.get("cover_choice_artwork")
         with get_db() as db:
             db.execute("BEGIN IMMEDIATE")
             library_ids = _edit_authority(db, item_id, principal)
-        choice_url = (form.get("cover_choice_url") or "").strip()
+            if choice_url or artwork:
+                rid = item_artwork.checked_release(db, item_id, library_ids, choice_url, artwork)
         cover_file = form.get("cover")
         # The manual URL button applies immediately through its own guarded
         # route. Do not guess which source a mixed Save intended to replace.
@@ -1222,8 +1225,11 @@ async def update_item(request: Request, item_id: int, _=Depends(require_catalogu
         with items_common.CoverStage(item_id) as stage:
             downloaded = None
             if choice_url:
-                async with httpx.AsyncClient(timeout=HTTP_TIMEOUT) as client:
-                    downloaded = await covers._download_to_item(stage.download_id, choice_url, client)
+                if rid:
+                    downloaded = await item_artwork.stage_choice(stage, choice_url, rid)
+                else:
+                    async with httpx.AsyncClient(timeout=HTTP_TIMEOUT) as client:
+                        downloaded = await covers._download_to_item(stage.download_id, choice_url, client)
                 if not downloaded or not stage.owns(downloaded):
                     return PlainTextResponse("Cover could not be downloaded", status_code=400)
             return await _save_item_form(
@@ -1318,6 +1324,13 @@ async def _save_item_form(request, item_id, form, stage, downloaded, principal, 
         # Missing or in Trash — a stale edit form must not write to either.
         if row is None:
             return PlainTextResponse("Not found", status_code=404)
+        if downloaded is not None:
+            # Validate before applying our own dirty fields; the file fence
+            # stays with this transaction through publication and commit.
+            rid = item_artwork.checked_release(db, item_id, library_ids, form["cover_choice_url"].strip(),
+                                               form.get("cover_choice_artwork"), publishing=True)
+            if rid and fields.get("media_type", row["media_type"]) != row["media_type"]:
+                raise item_artwork.stale()
         old_series_name = row["series_name"]
         if {"series_name", "series_position"} & fields.keys():
             for name in {old_series_name, fields.get("series_name")}:
@@ -1426,7 +1439,7 @@ async def _save_item_form(request, item_id, form, stage, downloaded, principal, 
         if cover_content is not None:
             covers.write_uploaded_cover(item_id, cover_content, db=db)
         if downloaded is not None:
-            provenance = librarything.selected_provenance(
+            provenance = None if rid else librarything.selected_provenance(
                 form.get("cover_choice_edition_isbn"), form.get("cover_choice_edition_language"))
             stage.store(db, downloaded, edition=provenance,
                         user=principal, library_ids=library_ids)

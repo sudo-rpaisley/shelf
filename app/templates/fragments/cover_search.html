@@ -6,22 +6,32 @@
 {% set search_swap = search_swap|default('innerHTML', true) %}
 {% set show_url_form = show_url_form if show_url_form is defined else true %}
 <div class="mt-3" id="cover-picker-{{ item_id }}" data-testid="cover-search-picker">
+    {% if music_picker %}
+    <p class="mb-2 text-sm font-medium">Cover Art Archive</p>
+    {% else %}
     <label for="cover-query-{{ item_id }}" class="sr-only">{{ _('Search covers…') }}</label>
     <input type="text" id="cover-query-{{ item_id }}" name="query" value="{{ query or '' }}" placeholder="{{ _('Search covers…') }}" hx-get="{{ action_prefix }}/cover-search{% if editor_mode %}?editor=1{% endif %}" hx-target="{{ search_target }}" hx-swap="{{ search_swap }}" hx-trigger="keyup changed delay:400ms" hx-include="#cover-query-{{ item_id }}" {% if pos is defined and pos %}hx-vals='{{ {"pos": pos, "total": total}|tojson }}'{% endif %} class="w-full bg-shelf-bg border border-shelf-border rounded-lg px-2 py-1.5 text-sm focus:ring-2 focus:ring-shelf-accent outline-hidden mb-2">
+    {% endif %}
     {% if candidates %}<p class="text-sm text-shelf-muted mb-2">{{ _('Select a cover:') }}</p>{% endif %}
     {% if candidates or cover_path %}
     <div class="grid grid-cols-2 gap-3">
         {% if cover_path %}<div data-testid="current-cover" class="relative rounded-lg overflow-hidden border border-shelf-accent bg-shelf-card"><img src="/{{ cover_path }}" alt="{{ _('Current cover') }}" class="w-full aspect-2/3 object-cover" data-cover-shape="{{ cover_shape(media_type) }}"><div class="absolute bottom-0 inset-x-0 bg-black/70 text-[10px] text-gray-300 px-1 py-0.5 text-center">{{ _('Current: English cover from another edition') if cover_edition_language == 'en' else _('Current') }}</div></div>{% endif %}
         {% for candidate in candidates %}
         {% set values = {'url': candidate.url} %}
+        {% if music_picker %}{% set artwork_values_updated = values.update({'artwork': candidate.choice}) %}{% endif %}
         {% if candidate.edition_isbn %}{% set edition_values_updated = values.update({'edition_isbn': candidate.edition_isbn, 'edition_language': 'en'}) %}{% endif %}
         {% if pos is defined and pos %}{% set counter_values_updated = values.update({'pos': pos, 'total': total}) %}{% endif %}
         {% if editor_mode %}{% set editor_values_updated = values.update({'return_to': 'edit'}) %}{% endif %}
         {# Editor choices belong to the multipart Save, never an immediate HTMX POST. #}
-        <button type="button" {% if editor_mode %}data-edit-cover-select-url="{{ values.url }}" data-edit-cover-values='{{ values|tojson }}' aria-pressed="false"{% else %}hx-post="{{ action_prefix }}/cover-select" hx-vals='{{ values|tojson }}' hx-target="{{ result_target }}" hx-swap="{{ result_swap }}" hx-include="#cover-query-{{ item_id }}"{% endif %} class="group relative rounded-lg overflow-hidden border {% if failed_url and failed_url == candidate.url %}border-shelf-error{% else %}border-shelf-border hover:border-shelf-accent/50{% endif %} bg-shelf-card">
+        <button type="button" {% if editor_mode %}data-edit-cover-select-url="{{ values.url }}" data-edit-cover-values='{{ values|tojson }}' aria-pressed="false"{% else %}hx-post="{{ action_prefix }}/cover-select" hx-vals='{{ values|tojson }}' hx-target="{{ result_target }}" hx-swap="{{ result_swap }}" {% if not music_picker %}hx-include="#cover-query-{{ item_id }}"{% endif %}{% endif %} class="group relative rounded-lg overflow-hidden border {% if failed_url and failed_url == candidate.url %}border-shelf-error{% else %}border-shelf-border hover:border-shelf-accent/50{% endif %} bg-shelf-card">
+            {% if music_picker %}
+            <img src="{{ action_prefix }}/cover-thumbnail?url={{ candidate.thumbnail|urlencode }}&amp;preview={{ candidate.preview }}" alt="" class="w-full aspect-2/3 object-cover" loading="lazy" data-cover-shape="{{ cover_shape(media_type) }}">
+            <span class="block text-xs p-1 wrap-break-word">{{ candidate.label }}{% if failed_url == candidate.url %} · {{ _('Failed') }}{% endif %}</span>
+            {% else %}
             <img src="{{ candidate.thumbnail }}" alt="{{ _('Cover candidate') }}" class="w-full aspect-2/3 object-cover" loading="lazy" data-cover-shape="{{ cover_shape(media_type) }}">
             {% if failed_url and failed_url == candidate.url %}<span class="absolute top-0 inset-x-0 bg-shelf-error/90 text-[10px] text-white text-center">{{ _('Failed') }}</span>{% endif %}
             <span class="absolute bottom-0 inset-x-0 bg-black/70 text-[10px] text-gray-300 px-1 py-0.5 text-center wrap-break-word">{{ candidate.source }}{% if candidate.label %}<br>{{ candidate.label }}{% endif %}</span>
+            {% endif %}
         </button>
         {% endfor %}
     </div>
