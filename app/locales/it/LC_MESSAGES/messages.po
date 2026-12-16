@@ -3645,3 +3645,19 @@ msgstr "Pagina %(page)s di %(pages)s"
 msgid "Next page"
 msgstr "Pagina successiva"
 
+#: app/templates/music.html:48
+msgid "All formats"
+msgstr "Tutti i formati"
+
+#: app/templates/music.html:54
+msgid "Search your music"
+msgstr "Cerca nella tua musica"
+
+#: app/templates/music.html:56
+msgid "Clear filters"
+msgstr "Rimuovi filtri"
+
+#: app/templates/music.html:86
+msgid "No music matches these filters. Try another title, artist or format."
+msgstr "Nessun risultato con questi filtri. Prova un altro titolo, artista o formato."
+

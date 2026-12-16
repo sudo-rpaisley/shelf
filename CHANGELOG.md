@@ -23,6 +23,8 @@ release attestation validates this candidate.
   exact saved MusicBrainz release. Choose one cover from the Cover Art Archive,
   paste an image URL or upload a file. In the editor, **Find artwork** previews
   your selection until you save your changes.
+- Search **Your music** by title, artist and format on the Add music page.
+  Your filters follow you between pages.
 
 ### Changed
 
