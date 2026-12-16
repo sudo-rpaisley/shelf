@@ -3632,3 +3632,16 @@ msgstr ""
 msgid "Disc"
 msgstr ""
 
+#: app/templates/music.html:41
+msgid "Previous page"
+msgstr "上一页"
+
+#: app/templates/music.html:43
+#, python-format
+msgid "Page %(page)s of %(pages)s"
+msgstr "第 %(page)s 页，共 %(pages)s 页"
+
+#: app/templates/music.html:46
+msgid "Next page"
+msgstr "下一页"
+

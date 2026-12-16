@@ -21,6 +21,7 @@ from app.services.item_write import insert_item, update_item_fields
 from app.services.write_targets import UnknownLocationError, validated_location_id
 
 router = APIRouter(dependencies=[Depends(require_feature("music"))])
+_CATALOGUE_PAGE_SIZE = 250
 
 
 def _year(value: str | None) -> int | None:
@@ -104,6 +105,7 @@ async def music_library(_=Depends(require_role("viewer"))):
 @router.get("/music/add")
 async def music_page(request: Request, q: str = Query(""), artist: str = Query(""), barcode: str = Query(""),
                      catalog_number: str = Query(""), item_id: int | None = Query(None),
+                     page: int = Query(1, ge=1),
                      _=Depends(require_role("viewer"))):
     q, artist = q.strip()[:200], artist.strip()[:200]
     barcode, catalog_number = upc_svc.normalize_barcode(barcode)[:32], catalog_number.strip()[:100]
@@ -114,10 +116,19 @@ async def music_page(request: Request, q: str = Query(""), artist: str = Query("
             return HTMLResponse("Music item not found", status_code=404)
         if target:
             require_item_role(db, item_id, "editor")
+        # Count through the same live library view as the rows. A bookmark
+        # can outlive the last page after a deletion or a change of access.
+        total = db.execute(
+            f"SELECT COUNT(*) FROM items_live WHERE media_type IN ({placeholders})", music_types,
+        ).fetchone()[0]
+        size = _CATALOGUE_PAGE_SIZE
+        pages = max(1, (total + size - 1) // size)
+        page = min(page, pages)
         items = db.execute(
             f"SELECT i.*, mr.format_summary, mr.catalog_number, mr.release_date FROM items_live i "
             f"LEFT JOIN music_releases mr ON mr.item_id = i.id WHERE i.media_type IN ({placeholders}) "
-            "ORDER BY i.authors COLLATE NOCASE, i.title COLLATE NOCASE, i.id LIMIT 250", music_types,
+            "ORDER BY i.authors COLLATE NOCASE, i.title COLLATE NOCASE, i.id LIMIT ? OFFSET ?",
+            (*music_types, size, (page - 1) * size),
         ).fetchall()
         locations = db.execute("SELECT id, name FROM locations ORDER BY sort_order, name").fetchall()
     if target and not (q or artist or barcode or catalog_number):
@@ -138,6 +149,7 @@ async def music_page(request: Request, q: str = Query(""), artist: str = Query("
         else:
             error = _provider_error(result)
     return request.app.state.templates.TemplateResponse(request, "music.html", {
+        "page": page, "pages": pages,
         "items": items, "results": results, "error": error, "q": q, "artist": artist, "barcode": barcode,
         "catalog_number": catalog_number, "locations": locations, "target_item": target,
         "music_media_types": {key: MEDIA_TYPES[key] for key in MEDIA_TYPES if key in MUSIC_MEDIA_TYPES},
