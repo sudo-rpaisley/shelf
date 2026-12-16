@@ -1574,7 +1574,7 @@ msgstr "Anno:"
 
 #: app/templates/item_detail.html:37
 msgid "Label:"
-msgstr ""
+msgstr "Etichetta:"
 
 #: app/templates/item_detail.html:37
 msgid "Publisher:"
@@ -2116,19 +2116,19 @@ msgstr ""
 
 #: app/templates/music.html:11
 msgid "Release title"
-msgstr ""
+msgstr "Titolo dell'uscita"
 
 #: app/templates/music.html:13
 msgid "Barcode"
-msgstr ""
+msgstr "Codice a barre"
 
 #: app/templates/music.html:14
 msgid "Catalogue number"
-msgstr ""
+msgstr "Numero di catalogo"
 
 #: app/templates/music.html:16
 msgid "Search MusicBrainz"
-msgstr ""
+msgstr "Cerca su MusicBrainz"
 
 #: app/templates/music.html:16
 msgid "Reset search"
@@ -3536,69 +3536,69 @@ msgstr ""
 
 #: app/routers/music.py:249
 msgid "Music release not found"
-msgstr ""
+msgstr "Uscita musicale non trovata"
 
 #: app/routers/music.py:252
 msgid "This item already has a MusicBrainz release."
-msgstr ""
+msgstr "Questo elemento è già collegato a un’uscita di MusicBrainz."
 
 #: app/routers/music.py:265
 msgid "This release is already in a library or in Trash."
-msgstr ""
+msgstr "Questa uscita è già in una biblioteca o nel Cestino."
 
 #: app/routers/music.py:269
 msgid "The release format does not match this item."
-msgstr ""
+msgstr "Il formato dell’uscita non corrisponde a quello di questo elemento."
 
 #: app/routers/music.py:296
 msgid "Choose a release or enter a search term."
-msgstr ""
+msgstr "Scegli un’uscita o inserisci un termine di ricerca."
 
 #: app/routers/music.py:314
 msgid "No matching releases were found."
-msgstr ""
+msgstr "Nessuna uscita corrisponde alla ricerca."
 
 #: app/routers/music.py:320
 msgid "MusicBrainz could not be reached."
-msgstr ""
+msgstr "Impossibile contattare MusicBrainz."
 
 #: app/routers/music.py:322 app/routers/music.py:334
 msgid "MusicBrainz returned invalid release details."
-msgstr ""
+msgstr "I dati dell’uscita ricevuti da MusicBrainz non sono validi."
 
 #: app/routers/music.py:339
 msgid "This review is no longer valid. Review the release again."
-msgstr ""
+msgstr "Questa anteprima non è più valida. Esamina di nuovo l’uscita."
 
 #: app/routers/music.py:365
 msgid "The release could not be saved. No changes were made."
-msgstr ""
+msgstr "Impossibile salvare l’uscita. Non è stata apportata alcuna modifica."
 
 #: app/templates/fragments/music_detail.html:12
 #: app/templates/fragments/music_match.html:9
 msgid "Match MusicBrainz release"
-msgstr ""
+msgstr "Abbina un’uscita di MusicBrainz"
 
 #: app/templates/fragments/music_match.html:16
 msgid "MusicBrainz release:"
-msgstr ""
+msgstr "Uscita MusicBrainz:"
 
 #: app/templates/fragments/music_match.html:19
 #, python-format
 msgid "Medium %(n)s"
-msgstr ""
+msgstr "Supporto %(n)s"
 
 #: app/templates/fragments/music_match.html:19
 msgid "Track listing"
-msgstr ""
+msgstr "Tracklist"
 
 #: app/templates/fragments/music_match.html:28
 msgid "Save attaches this release and its track listing. Tick only the catalogue fields you want to replace."
-msgstr ""
+msgstr "Con Salva colleghi questa uscita e la sua tracklist. Seleziona solo i campi del catalogo che vuoi sostituire."
 
 #: app/templates/fragments/music_match.html:60
 msgid "Review"
-msgstr ""
+msgstr "Esamina"
 
 #: app/routers/item_artwork.py:43
 msgid "This artwork choice has expired or the item has changed. Open Find cover again."
@@ -3661,3 +3661,15 @@ msgstr "Rimuovi filtri"
 msgid "No music matches these filters. Try another title, artist or format."
 msgstr "Nessun risultato con questi filtri. Prova un altro titolo, artista o formato."
 
+
+#: app/routers/music.py:55
+msgid "MusicBrainz is rate-limiting requests. Try again shortly."
+msgstr "MusicBrainz sta limitando il numero di richieste. Riprova tra poco."
+
+#: app/routers/music.py:59
+msgid "MusicBrainz rejected the request."
+msgstr "MusicBrainz ha rifiutato la richiesta."
+
+#: app/routers/music.py:62
+msgid "MusicBrainz search failed."
+msgstr "Ricerca su MusicBrainz non riuscita."

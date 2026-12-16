@@ -25,6 +25,8 @@ release attestation validates this candidate.
   your selection until you save your changes.
 - Search **Your music** by title, artist and format on the Add music page.
   Your filters follow you between pages.
+- The MusicBrainz match review and its error messages are available in
+  Italian and Simplified Chinese when translations are enabled.
 
 ### Changed
 
