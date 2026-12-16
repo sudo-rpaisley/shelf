@@ -3632,3 +3632,16 @@ msgstr ""
 msgid "Disc"
 msgstr ""
 
+#: app/templates/music.html:41
+msgid "Previous page"
+msgstr "Pagina precedente"
+
+#: app/templates/music.html:43
+#, python-format
+msgid "Page %(page)s of %(pages)s"
+msgstr "Pagina %(page)s di %(pages)s"
+
+#: app/templates/music.html:46
+msgid "Next page"
+msgstr "Pagina successiva"
+

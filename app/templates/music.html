@@ -26,6 +26,43 @@
             </form>{% endif %}
         </article>{% endfor %}
     </section>{% elif (q or artist or barcode or catalog_number) and not error %}<p class="text-center text-shelf-muted py-10">{{ _('No releases found. Try a broader title/artist search or the catalogue number printed on the release.') }}</p>{% endif %}
-    {% if items is defined %}<section><div class="flex flex-wrap items-center justify-between gap-4 mb-3"><h2 class="text-lg font-semibold">{{ _('Your music') }}</h2><span class="text-sm text-shelf-muted">{{ _('%(count)s shown', count=items|length) }}</span></div>{% if items %}<div class="space-y-2">{% for item in items %}<a href="/music/item/{{ item.id }}" class="flex items-center gap-4 bg-shelf-card border border-shelf-border rounded-lg px-4 py-3 hover:bg-shelf-hover">{% if item.cover_path %}<img src="/{{ item.cover_path }}" alt="" class="w-12 h-16 rounded-sm object-cover" data-cover-shape="{{ cover_shape(item.media_type) }}">{% endif %}<div class="min-w-0"><p class="font-medium">{{ item.title }}</p><p class="text-xs text-shelf-muted mt-1">{% if item.authors %}{{ item.authors }} · {% endif %}{{ _(music_media_types.get(item.media_type, item.media_type)) }}{% if item.release_date %} · {{ item.release_date }}{% elif item.publish_year %} · {{ item.publish_year }}{% endif %}{% if item.catalog_number %} · {{ item.catalog_number }}{% endif %}</p></div></a>{% endfor %}</div>{% else %}<p class="text-sm text-shelf-muted">{{ _('No music releases are catalogued yet. Search above to add an exact release.') }}</p>{% endif %}</section>{% endif %}
+    {% if items is defined %}
+    <section id="music-catalogue" aria-labelledby="music-catalogue-title">
+        <div class="flex flex-wrap items-center justify-between gap-4 mb-3">
+            <h2 id="music-catalogue-title" class="text-lg font-semibold">{{ _('Your music') }}</h2>
+            <span class="text-sm text-shelf-muted">{{ _('%(count)s shown', count=items|length) }}</span>
+        </div>
+        {% if pages > 1 %}
+        {# Swap only the local list. Paging must not repeat a MusicBrainz lookup. #}
+        <nav aria-labelledby="music-catalogue-title" class="flex flex-wrap items-center gap-4 mb-3 text-sm"
+             hx-target="#music-catalogue" hx-select="#music-catalogue" hx-swap="outerHTML show:top" hx-sync="this:replace">
+            {% if page > 1 %}
+            <a rel="prev" href="{{ search_path }}?page={{ page - 1 }}#music-catalogue" hx-get="{{ search_path }}?page={{ page - 1 }}"
+               class="text-shelf-accent2 hover:underline py-2">{{ _('Previous page') }}</a>
+            {% endif %}
+            <span class="text-shelf-muted">{{ _('Page %(page)s of %(pages)s', page=page, pages=pages) }}</span>
+            {% if page < pages %}
+            <a rel="next" href="{{ search_path }}?page={{ page + 1 }}#music-catalogue" hx-get="{{ search_path }}?page={{ page + 1 }}"
+               class="text-shelf-accent2 hover:underline py-2">{{ _('Next page') }}</a>
+            {% endif %}
+        </nav>
+        {% endif %}
+        {% if items %}
+        <div class="space-y-2">
+            {% for item in items %}
+            <a href="/music/item/{{ item.id }}" class="flex items-center gap-4 bg-shelf-card border border-shelf-border rounded-lg px-4 py-3 hover:bg-shelf-hover">
+                {% if item.cover_path %}<img src="/{{ item.cover_path }}" alt="" class="w-12 h-16 rounded-sm object-cover" data-cover-shape="{{ cover_shape(item.media_type) }}">{% endif %}
+                <div class="min-w-0">
+                    <p class="font-medium">{{ item.title }}</p>
+                    <p class="text-xs text-shelf-muted mt-1">{% if item.authors %}{{ item.authors }} · {% endif %}{{ _(music_media_types.get(item.media_type, item.media_type)) }}{% if item.release_date %} · {{ item.release_date }}{% elif item.publish_year %} · {{ item.publish_year }}{% endif %}{% if item.catalog_number %} · {{ item.catalog_number }}{% endif %}</p>
+                </div>
+            </a>
+            {% endfor %}
+        </div>
+        {% else %}
+        <p class="text-sm text-shelf-muted">{{ _('No music releases are catalogued yet. Search above to add an exact release.') }}</p>
+        {% endif %}
+    </section>
+    {% endif %}
 </div>
 {% endblock %}
