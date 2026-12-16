@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 import re
 from threading import Event
+from unittest.mock import patch
 
 import httpx
 import pytest
@@ -311,6 +312,50 @@ def test_refuses_bad_preview_without_a_save_form(editor_client, db, item, pressi
         page = editor_client.post(_url(item), data={"release_id": RID})
     assert 'role="alert"' in page.text and 'name="review"' not in page.text
     assert music_catalog.get_release(db, item) is None
+
+
+@pytest.mark.parametrize("lookup", [False, True], ids=["search", "review"])
+@pytest.mark.parametrize("overflow", [False, True], ids=["at-limit", "over-limit"])
+def test_streamed_match_response_limit(editor_client, db, item, pressing, lookup, overflow):
+    # No Content-Length. A complete, valid JSON document fits exactly; accepting
+    # a truncated prefix instead of refusing the larger stream would expose it.
+    payload = json.dumps(pressing if lookup else {"releases": [pressing]}).encode()
+    pulled = []
+
+    class Body(httpx.AsyncByteStream):
+        closed = False
+
+        async def __aiter__(self):
+            for chunk in [payload, b" " * (music_match.MAX_RESPONSE - len(payload))]:
+                pulled.append(len(chunk))
+                yield chunk
+            if overflow:
+                pulled.append(1)
+                yield b" "
+                pulled.append(1)
+                yield b" "
+
+        async def aclose(self):
+            self.closed = True
+
+    body = Body()
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, stream=body))
+    data = {"release_id": RID} if lookup else {"q": "Copper"}
+    before = dict(db.execute("SELECT * FROM items WHERE id=?", (item,)).fetchone())
+    with patch.object(httpx, "AsyncClient", return_value=httpx.AsyncClient(transport=transport)):
+        page = editor_client.post(_url(item), data=data)
+    assert page.status_code == 200 and body.closed
+    assert sum(pulled) == music_match.MAX_RESPONSE + int(overflow)
+    if overflow:
+        assert 'role="alert"' in page.text and "MusicBrainz could not be reached." in page.text
+        assert 'name="release_id"' not in page.text and 'name="review"' not in page.text
+        assert f'{_url(item)}/save' not in page.text
+    elif lookup:
+        assert 'name="review"' in page.text and "Lantern Song" in page.text
+    else:
+        assert f'name="release_id" value="{RID}"' in page.text
+    assert music_catalog.get_release(db, item) is None
+    assert dict(db.execute("SELECT * FROM items WHERE id=?", (item,)).fetchone()) == before
 
 
 @pytest.mark.parametrize("problem", [

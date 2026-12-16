@@ -1,9 +1,12 @@
 """Review a pressing on an existing item against Shelf's local MusicBrainz stub."""
 
+from contextlib import closing
+
 import pytest
 from playwright.sync_api import expect
 
-from tests.e2e.conftest import _run_setup_wizard, assert_page_clean, attach_page_guard, insert_item
+from app.services import music_catalog
+from tests.e2e.conftest import _run_setup_wizard, assert_page_clean, attach_page_guard, insert_item, live_db_connection
 
 pytestmark = pytest.mark.e2e
 
@@ -60,3 +63,44 @@ def test_review_cancel_then_attach_selected_fields(server_factory, browser):
         assert_page_clean(page)
     finally:
         context.close()
+
+
+@pytest.mark.parametrize("format_label, reason", [
+    ("Vinyl", "The release format does not match this item."),
+    ("CD", "MusicBrainz returned invalid release details."),
+])
+def test_refused_pressing_keeps_the_local_listing(live_server, authed_page, format_label, reason):
+    data = live_server["data_dir"]
+    item = insert_item(data, title="Local pressing", authors="Local artist", media_type="cd", notes="Signed")
+    with closing(live_db_connection(data)) as db:
+        db.execute("INSERT INTO music_releases(item_id, edition_notes) VALUES (?, 'Local edition')", (item,))
+        disc = db.execute("INSERT INTO music_media(item_id, position) VALUES (?, 1)", (item,)).lastrowid
+        db.execute("INSERT INTO music_tracks(medium_id, position, title) VALUES (?, 1, 'Local track')", (disc,))
+        db.commit()
+
+    def saved_state():
+        with closing(live_db_connection(data)) as db:
+            row = db.execute("SELECT * FROM items_live WHERE id = ?", (item,)).fetchone()
+            return dict(row), music_catalog.get_release(db, item)
+
+    before = saved_state()
+    page = authed_page
+    page.set_viewport_size({"width": 320, "height": 800})
+    url = f"{live_server['url']}/music/item/{item}"
+    page.goto(url)
+    page.get_by_text("Match MusicBrainz release", exact=True).click()
+    page.get_by_label("Release title").fill("Copper Orchard Hours")
+    page.get_by_label("Artist", exact=True).fill("")
+    page.get_by_role("button", name="Search MusicBrainz").press("Enter")
+    hit = page.locator("article").filter(has_text=f"{format_label} · US")
+    hit.get_by_role("button", name="Review").press("Enter")
+    alert = page.get_by_role("alert").filter(has_text=reason)
+    expect(alert).to_be_visible()
+    expect(page.get_by_role("button", name="Save", exact=True)).to_have_count(0)
+    expect(page.locator('form[action$="/match/save"], input[name="review"]')).to_have_count(0)
+    expect(page.get_by_role("button", name="Search MusicBrainz")).to_be_visible()
+    page.goto(url)
+    expect(page.locator("h1")).to_have_text("Local pressing")
+    expect(page.get_by_text("Local artist", exact=True)).to_be_visible()
+    expect(page.get_by_text("Local track", exact=True)).to_be_visible()
+    assert saved_state() == before
