@@ -303,40 +303,66 @@ def should_autolink_on_insert(source: str | None) -> bool:
     return (source or "manual") not in _PROVIDER_SYNC_SOURCES
 
 
-def search_candidates(db, item_id: int, query: str, limit: int = 20):
+def search_candidates(db, item_id: int, query: str, limit: int = 20, *, editable_only: bool = False):
     """Find items that can be manually attached to the current media group."""
-    current = db.execute("SELECT title FROM items_live WHERE id = ?", (item_id,)).fetchone()
+    current = db.execute("SELECT title, subtitle FROM items_live WHERE id = ?", (item_id,)).fetchone()
     if not current:
         return []
-    excluded = set(related_ids(db, item_id, include_self=True))
+    excluded = related_ids(db, item_id, include_self=True)
+    if not excluded:
+        return []
+    access, params = "1 = 1", []
+    if editable_only:
+        from app.services import catalogue_security
+
+        access, params = catalogue_security.access_condition(role="editor")
+
+    # Exclude the visible component and apply editing rights before either
+    # cut-off. A shelf of read-only editions must not crowd out an editable one.
     q = query.strip()
+    marks = ",".join("?" for _ in excluded)
+    filters = [f"({access})", f"i.id NOT IN ({marks})"]
+    bindings = [current["title"], current["subtitle"], item_id, *params, *excluded]
     if q:
         like = f"%{q}%"
-        rows = db.execute(
-            """SELECT * FROM items_live
-               WHERE title LIKE ? COLLATE NOCASE
-                  OR authors LIKE ? COLLATE NOCASE
-                  OR series_name LIKE ? COLLATE NOCASE
-               ORDER BY title COLLATE NOCASE, media_type, id
-               LIMIT 100""",
-            (like, like, like),
-        ).fetchall()
-    else:
-        rows = db.execute(
-            "SELECT * FROM items_live ORDER BY title COLLATE NOCASE, media_type, id"
-        ).fetchall()
-        target = normalise_title(current["title"])
-        rows = [row for row in rows if normalise_title(row["title"]) == target]
-    rows = [row for row in rows if row["id"] not in excluded]
+        filters.append("(i.title LIKE ? COLLATE NOCASE OR i.authors LIKE ? COLLATE NOCASE "
+                       "OR i.series_name LIKE ? COLLATE NOCASE)")
+        bindings.extend([like, like, like])
+
+    # Use the indexed identities, not a substring of an artist's name. Keep
+    # the fork's looser title matches as fallbacks, also for an empty search.
+    creator_roles = "('', 'artist', 'composer', 'illustrations', 'illustrator', 'performer')"
+    rows = db.execute(
+        f"""SELECT i.*, CASE WHEN trim(i.title) = trim(?) COLLATE NOCASE AND trim(i.title) <> ''
+                      AND trim(coalesce(i.subtitle, '')) = trim(coalesce(?, '')) COLLATE NOCASE
+                 THEN EXISTS (
+                     SELECT 1 FROM item_authors c
+                     JOIN item_authors anchor ON anchor.author_id = c.author_id
+                     JOIN authors a ON a.id = c.author_id
+                     WHERE c.item_id = i.id AND anchor.item_id = ?
+                       AND coalesce(c.role, '') IN {creator_roles}
+                       AND coalesce(anchor.role, '') IN {creator_roles}
+                       AND a.name_key NOT IN ('unknown', 'unknown artist', 'unknown author',
+                                              'anonymous', 'various', 'various artists')
+                 ) ELSE 0 END AS shared_creator
+            FROM items_live i
+            WHERE {' AND '.join(filters)}
+            ORDER BY shared_creator DESC, i.title COLLATE NOCASE, i.media_type, i.id
+            {'LIMIT 100' if q else ''}""",
+        bindings,
+    ).fetchall()
+    target = normalise_title(current["title"])
     if q:
-        target = normalise_title(current["title"])
         rows.sort(
             key=lambda row: (
+                not row["shared_creator"],
                 normalise_title(row["title"]) != target,
                 row["title"].casefold(),
                 row["id"],
             )
         )
+    else:
+        rows = [row for row in rows if normalise_title(row["title"]) == target]
     return rows[:limit]
 
 

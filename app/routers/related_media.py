@@ -64,12 +64,8 @@ def _render_panel(request: Request, item_id: int, *, refresh_also_available: boo
 
 def _editable_candidates(db, item_id: int, query: str) -> list[dict]:
     """Both search surfaces offer only targets the anchor editor can link."""
-    candidates = media_groups.search_candidates(db, item_id, query, limit=100)
-    condition, params = catalogue_security.access_condition(role="editor")
-    editable = {row["id"] for row in db.execute(
-        f"SELECT i.id FROM items_live i WHERE {condition}", params,
-    )}
-    return [dict(row, can_edit_item=True) for row in candidates if row["id"] in editable][:20]
+    candidates = media_groups.search_candidates(db, item_id, query, editable_only=True)
+    return [dict(row, can_edit_item=True) for row in candidates]
 
 
 @router.get("/api/related-media/items/{item_id}/panel")

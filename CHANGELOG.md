@@ -24,6 +24,11 @@ release attestation validates this candidate.
   paste an image URL or upload a file. In the editor, **Find artwork** previews
   your selection until you save your changes.
 
+### Changed
+
+- **Related Media search** puts the same title by a shared creator first.
+  Only editions you can link count towards the result limit.
+
 ### Integration candidate (unreleased; verification pending)
 
 - Reconcile modern upstream capabilities with fork libraries, private activity,
