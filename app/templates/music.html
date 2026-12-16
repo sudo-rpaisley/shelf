@@ -27,22 +27,45 @@
         </article>{% endfor %}
     </section>{% elif (q or artist or barcode or catalog_number) and not error %}<p class="text-center text-shelf-muted py-10">{{ _('No releases found. Try a broader title/artist search or the catalogue number printed on the release.') }}</p>{% endif %}
     {% if items is defined %}
-    <section id="music-catalogue" aria-labelledby="music-catalogue-title">
+    <section id="music-catalogue" aria-labelledby="music-catalogue-title"
+             hx-target="this" hx-select="#music-catalogue" hx-swap="outerHTML show:top" hx-sync="this:replace">
         <div class="flex flex-wrap items-center justify-between gap-4 mb-3">
             <h2 id="music-catalogue-title" class="text-lg font-semibold">{{ _('Your music') }}</h2>
             <span class="text-sm text-shelf-muted">{{ _('%(count)s shown', count=items|length) }}</span>
         </div>
+        <form method="get" action="{{ search_path }}#music-catalogue" hx-get="{{ search_path }}"
+              aria-labelledby="music-catalogue-title" class="grid grid-cols-1 md:grid-cols-3 items-end gap-3 mb-4 text-sm">
+            <label class="block min-w-0">{{ _('Title') }}
+                <input name="local_title" type="search" maxlength="200" value="{{ filters.local_title }}"
+                       class="block w-full mt-1 bg-shelf-bg border border-shelf-border rounded-lg px-3 py-2">
+            </label>
+            <label class="block min-w-0">{{ _('Artist') }}
+                <input name="local_artist" type="search" maxlength="200" value="{{ filters.local_artist }}"
+                       class="block w-full mt-1 bg-shelf-bg border border-shelf-border rounded-lg px-3 py-2">
+            </label>
+            <label class="block">{{ _('Format') }}
+                <select name="local_format" class="block w-full mt-1 bg-shelf-bg border border-shelf-border rounded-lg px-3 py-2">
+                    <option value="">{{ _('All formats') }}</option>
+                    {% for key, label in music_media_types.items() %}
+                    <option value="{{ key }}"{% if key == filters.local_format %} selected{% endif %}>{{ _(label) }}</option>
+                    {% endfor %}
+                </select>
+            </label>
+            <button type="submit" class="px-4 py-2 bg-shelf-accent text-white rounded-lg">{{ _('Search your music') }}</button>
+            {% if filter_query %}
+            <a href="{{ search_path }}#music-catalogue" hx-get="{{ search_path }}" class="py-2 text-shelf-accent2 hover:underline">{{ _('Clear filters') }}</a>
+            {% endif %}
+        </form>
         {% if pages > 1 %}
-        {# Swap only the local list. Paging must not repeat a MusicBrainz lookup. #}
-        <nav aria-labelledby="music-catalogue-title" class="flex flex-wrap items-center gap-4 mb-3 text-sm"
-             hx-target="#music-catalogue" hx-select="#music-catalogue" hx-swap="outerHTML show:top" hx-sync="this:replace">
+        {% set suffix = '&' ~ filter_query if filter_query else '' %}
+        <nav aria-labelledby="music-catalogue-title" class="flex flex-wrap items-center gap-4 mb-3 text-sm">
             {% if page > 1 %}
-            <a rel="prev" href="{{ search_path }}?page={{ page - 1 }}#music-catalogue" hx-get="{{ search_path }}?page={{ page - 1 }}"
+            <a rel="prev" href="{{ search_path }}?page={{ page - 1 }}{{ suffix }}#music-catalogue" hx-get="{{ search_path }}?page={{ page - 1 }}{{ suffix }}"
                class="text-shelf-accent2 hover:underline py-2">{{ _('Previous page') }}</a>
             {% endif %}
             <span class="text-shelf-muted">{{ _('Page %(page)s of %(pages)s', page=page, pages=pages) }}</span>
             {% if page < pages %}
-            <a rel="next" href="{{ search_path }}?page={{ page + 1 }}#music-catalogue" hx-get="{{ search_path }}?page={{ page + 1 }}"
+            <a rel="next" href="{{ search_path }}?page={{ page + 1 }}{{ suffix }}#music-catalogue" hx-get="{{ search_path }}?page={{ page + 1 }}{{ suffix }}"
                class="text-shelf-accent2 hover:underline py-2">{{ _('Next page') }}</a>
             {% endif %}
         </nav>
@@ -59,6 +82,8 @@
             </a>
             {% endfor %}
         </div>
+        {% elif filter_query %}
+        <p role="status" class="text-sm text-shelf-muted">{{ _('No music matches these filters. Try another title, artist or format.') }}</p>
         {% else %}
         <p class="text-sm text-shelf-muted">{{ _('No music releases are catalogued yet. Search above to add an exact release.') }}</p>
         {% endif %}

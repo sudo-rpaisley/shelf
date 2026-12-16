@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import sqlite3
+from urllib.parse import urlencode
 
 import httpx
 from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
@@ -102,34 +103,56 @@ async def music_library(_=Depends(require_role("viewer"))):
     return RedirectResponse("/browse?media_family_filter=music", status_code=303)
 
 
+def _catalogue_page(db, page: int, title: str, artist: str, media_type: str):
+    """Count and page the same visible records, independently of release search."""
+    placeholders, types = _music_types_sql()
+    conditions = [f"i.media_type IN ({placeholders})"]
+    params = list(types)
+    if media_type:
+        conditions.append("i.media_type = ?")
+        params.append(media_type)
+    if title or artist:
+        # SQLite's lower() only folds ASCII. Keep punctuation such as % and _
+        # literal, and register the Unicode comparison on this connection only.
+        db.create_function("music_fold", 1, lambda text: str(text or "").casefold(), deterministic=True)
+        for column, term in (("title", title), ("authors", artist)):
+            if term:
+                conditions.append(f"instr(music_fold(i.{column}), ?) > 0")
+                params.append(term.casefold())
+    where = " AND ".join(conditions)
+    total = db.execute(f"SELECT COUNT(*) FROM items_live i WHERE {where}", params).fetchone()[0]
+    size = _CATALOGUE_PAGE_SIZE
+    pages = max(1, (total + size - 1) // size)
+    page = min(page, pages)
+    items = db.execute(
+        "SELECT i.*, mr.format_summary, mr.catalog_number, mr.release_date FROM items_live i "
+        f"LEFT JOIN music_releases mr ON mr.item_id = i.id WHERE {where} "
+        "ORDER BY i.authors COLLATE NOCASE, i.title COLLATE NOCASE, i.id LIMIT ? OFFSET ?",
+        (*params, size, (page - 1) * size),
+    ).fetchall()
+    return items, page, pages
+
+
 @router.get("/music/add")
 async def music_page(request: Request, q: str = Query(""), artist: str = Query(""), barcode: str = Query(""),
                      catalog_number: str = Query(""), item_id: int | None = Query(None),
-                     page: int = Query(1, ge=1),
+                     page: int = Query(1, ge=1), local_title: str = Query("", max_length=200),
+                     local_artist: str = Query("", max_length=200), local_format: str = Query("", max_length=32),
                      _=Depends(require_role("viewer"))):
     q, artist = q.strip()[:200], artist.strip()[:200]
     barcode, catalog_number = upc_svc.normalize_barcode(barcode)[:32], catalog_number.strip()[:100]
-    placeholders, music_types = _music_types_sql()
+    local_title, local_artist = local_title.strip(), local_artist.strip()
+    if local_format and local_format not in MUSIC_MEDIA_TYPES:
+        raise HTTPException(422, i18n.gettext("Choose format"))
+    filters = {"local_title": local_title, "local_artist": local_artist, "local_format": local_format}
+    filter_query = urlencode({key: value for key, value in filters.items() if value})
     with get_db() as db:
         target = _music_item(db, item_id)
         if item_id and not target:
             return HTMLResponse("Music item not found", status_code=404)
         if target:
             require_item_role(db, item_id, "editor")
-        # Count through the same live library view as the rows. A bookmark
-        # can outlive the last page after a deletion or a change of access.
-        total = db.execute(
-            f"SELECT COUNT(*) FROM items_live WHERE media_type IN ({placeholders})", music_types,
-        ).fetchone()[0]
-        size = _CATALOGUE_PAGE_SIZE
-        pages = max(1, (total + size - 1) // size)
-        page = min(page, pages)
-        items = db.execute(
-            f"SELECT i.*, mr.format_summary, mr.catalog_number, mr.release_date FROM items_live i "
-            f"LEFT JOIN music_releases mr ON mr.item_id = i.id WHERE i.media_type IN ({placeholders}) "
-            "ORDER BY i.authors COLLATE NOCASE, i.title COLLATE NOCASE, i.id LIMIT ? OFFSET ?",
-            (*music_types, size, (page - 1) * size),
-        ).fetchall()
+        items, page, pages = _catalogue_page(db, page, local_title, local_artist, local_format)
         locations = db.execute("SELECT id, name FROM locations ORDER BY sort_order, name").fetchall()
     if target and not (q or artist or barcode or catalog_number):
         if target["upc"]:
@@ -149,7 +172,7 @@ async def music_page(request: Request, q: str = Query(""), artist: str = Query("
         else:
             error = _provider_error(result)
     return request.app.state.templates.TemplateResponse(request, "music.html", {
-        "page": page, "pages": pages,
+        "page": page, "pages": pages, "filters": filters, "filter_query": filter_query,
         "items": items, "results": results, "error": error, "q": q, "artist": artist, "barcode": barcode,
         "catalog_number": catalog_number, "locations": locations, "target_item": target,
         "music_media_types": {key: MEDIA_TYPES[key] for key in MEDIA_TYPES if key in MUSIC_MEDIA_TYPES},

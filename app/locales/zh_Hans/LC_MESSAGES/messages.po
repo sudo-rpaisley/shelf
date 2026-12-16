@@ -3645,3 +3645,19 @@ msgstr "第 %(page)s 页，共 %(pages)s 页"
 msgid "Next page"
 msgstr "下一页"
 
+#: app/templates/music.html:48
+msgid "All formats"
+msgstr "所有格式"
+
+#: app/templates/music.html:54
+msgid "Search your music"
+msgstr "搜索我的音乐"
+
+#: app/templates/music.html:56
+msgid "Clear filters"
+msgstr "清除筛选条件"
+
+#: app/templates/music.html:86
+msgid "No music matches these filters. Try another title, artist or format."
+msgstr "没有符合筛选条件的音乐。请尝试其他标题、艺人或格式。"
+
