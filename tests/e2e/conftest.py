@@ -131,6 +131,8 @@ _UPC_STUB_UNKNOWN = (200, {}, b'{"code":"OK","total":0,"offset":0,"items":[]}')
 _AUDNEXUS_FIXTURE = _UPC_FIXTURES / "audnexus_book_B08G9PRS1K.json"
 _MUSIC_ID = "c0de0000-0000-4000-8000-000000000c01"
 _MUSIC_FIXTURE = _UPC_FIXTURES / f"musicbrainz_release_{_MUSIC_ID}.json"
+_VINYL_ID = _MUSIC_ID[:-1] + "2"
+_INVALID_CD_ID = _MUSIC_ID[:-1] + "3"
 
 
 _COVER_RELEASE = "c0de0000-0000-4000-8000-000000000220"
@@ -158,8 +160,22 @@ class _UpcStubHandler(http.server.BaseHTTPRequestHandler):
             status, headers, body = 200, {}, _COVER_BACK
         elif parts.path == "/musicbrainz/release/" and 'barcode:"5050505050531"' in parse_qs(parts.query).get("query", []):
             cd = json.loads(_MUSIC_FIXTURE.read_bytes())
-            vinyl = dict(cd, id=_MUSIC_ID[:-1] + "2", media=[{"format": "Vinyl"}])
+            vinyl = dict(cd, id=_VINYL_ID, media=[{"format": "Vinyl"}])
             status, headers, body = 200, {}, json.dumps({"releases": [vinyl, cd]}).encode()
+        elif parts.path == "/musicbrainz/release/" and 'release:"Copper Orchard Hours"' in parse_qs(parts.query).get("query", []):
+            # Both search summaries are valid. Only the exact lookups include tracks.
+            cd = json.loads(_MUSIC_FIXTURE.read_bytes())
+            hits = [dict(cd, id=rid, media=[{"format": fmt}])
+                    for rid, fmt in ((_VINYL_ID, "Vinyl"), (_INVALID_CD_ID, "CD"))]
+            status, headers, body = 200, {}, json.dumps({"releases": hits}).encode()
+        elif parts.path in (f"/musicbrainz/release/{_VINYL_ID}", f"/musicbrainz/release/{_INVALID_CD_ID}"):
+            release = json.loads(_MUSIC_FIXTURE.read_bytes())
+            release["id"] = parts.path.rsplit("/", 1)[1]
+            if release["id"] == _VINYL_ID:
+                release["media"][0]["format"] = "Vinyl"
+            else:
+                release["media"][0]["tracks"][0]["length"] = "invalid"
+            status, headers, body = 200, {}, json.dumps(release).encode()
         elif parts.path == f"/musicbrainz/release/{_MUSIC_ID}":
             status, headers, body = 200, {}, _MUSIC_FIXTURE.read_bytes()
         elif parts.path != "/lookup":
