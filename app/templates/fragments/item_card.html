@@ -1,24 +1,11 @@
 {% set on_wishlist = item.personal_wishlist if item.personal_wishlist is defined else false %}
 {% set show_loan = not on_wishlist and not item.wishlisted and item.lent_to and feature_on('lending') %}
 {% from "fragments/browse_caption.html" import browse_caption %}
-<div class="relative">
-<a href="/item/{{ item.id }}" class="group relative block" data-item-id="{{ item.id }}" data-can-edit-item="{{ '1' if item.can_edit_item|default(false) else '0' }}" @click.prevent="openOrToggle({{ item.id }}, '/item/{{ item.id }}', $event)">
+<div class="browse-item">
+<a href="/item/{{ item.id }}" class="group relative block w-full" data-item-id="{{ item.id }}" data-can-edit-item="{{ '1' if item.can_edit_item|default(false) else '0' }}" @click.prevent="openOrToggle({{ item.id }}, '/item/{{ item.id }}', $event)">
     <div class="cover-card bg-shelf-card rounded-lg overflow-hidden border border-shelf-border group-hover:border-shelf-accent/50 transition-colors shadow-lg"
          data-cover-shape="{{ cover_shape(item.media_type) }}"
          :class="selectedIds.includes({{ item.id }}) ? 'ring-2 ring-shelf-accent' : ''">
-        {% if on_wishlist %}
-        <div data-testid="personal-wishlist-badge" class="absolute top-2 right-2 z-10 px-1.5 py-0.5 rounded-sm text-[10px] font-medium bg-shelf-warning/90 text-black shadow-sm">{{ _('My wishlist') }}</div>
-        {% elif item.wishlisted %}
-        <div class="absolute top-2 right-2 z-10 px-1.5 py-0.5 rounded-sm text-[10px] font-medium bg-shelf-warning/90 text-black shadow-sm">{{ _('Wishlist') }}</div>
-        {% elif not show_loan and item.reading_status %}
-        <div class="absolute top-2 right-2 z-10 w-3 h-3 rounded-full shadow
-            {% if item.reading_status == 'read' %}bg-shelf-success
-            {% elif item.reading_status == 'reading' %}bg-shelf-accent2
-            {% elif item.reading_status == 'want_to_read' %}bg-shelf-warning{% endif %}"></div>
-        {% endif %}
-        {% if item.created_at and item.created_at >= seven_days_ago %}
-        <div class="absolute {% if on_wishlist or item.wishlisted or show_loan or item.reading_status %}top-8{% else %}top-2{% endif %} right-2 z-10 px-1.5 py-0.5 rounded-sm text-[10px] font-medium bg-shelf-accent/80 text-white shadow-sm">{{ _('New') }}</div>
-        {% endif %}
         <!-- Select checkbox -->
         {% if item.can_edit_item|default(false) %}<div x-show="selectMode" class="absolute top-2 left-2 z-10">
             <div class="w-5 h-5 rounded-sm border-2 flex items-center justify-center text-xs"
@@ -35,13 +22,26 @@
         {% endif %}
     </div>
     {{ browse_caption(item.title, item.authors) }}
+    {% if on_wishlist %}
+    <div data-testid="personal-wishlist-badge" class="inline-block max-w-full wrap-anywhere px-1.5 py-0.5 rounded-sm text-[10px] font-medium bg-shelf-warning/90 text-black shadow-sm">{{ _('My wishlist') }}</div>
+    {% elif item.wishlisted %}
+    <div class="inline-block max-w-full wrap-anywhere px-1.5 py-0.5 rounded-sm text-[10px] font-medium bg-shelf-warning/90 text-black shadow-sm">{{ _('Wishlist') }}</div>
+    {% elif not show_loan and item.reading_status %}
+    <div class="inline-block w-3 h-3 rounded-full shadow
+        {% if item.reading_status == 'read' %}bg-shelf-success
+        {% elif item.reading_status == 'reading' %}bg-shelf-accent2
+        {% elif item.reading_status == 'want_to_read' %}bg-shelf-warning{% endif %}"></div>
+    {% endif %}
+    {% if item.created_at and item.created_at >= seven_days_ago %}
+    <div class="inline-block max-w-full wrap-anywhere px-1.5 py-0.5 rounded-sm text-[10px] font-medium bg-shelf-accent/80 text-white shadow-sm">{{ _('New') }}</div>
+    {% endif %}
 </a>
 {% if show_loan %}
 {# A separate control so keyboard users can reveal the loan without opening the item. #}
-<div x-data="{ show: false }">
+<div x-data="{ show: false }" class="max-w-full">
     <button type="button" @click="show = !show" @blur="show = false" @keydown.escape.stop="show = false"
             :aria-expanded="show" data-testid="loan-badge" aria-controls="loan-detail-{{ item.id }}"
-            class="absolute top-2 right-2 z-10 px-1.5 py-1 rounded-sm text-[10px] font-medium {% if item.lent_overdue %}bg-shelf-error{% else %}bg-orange-500{% endif %} text-black shadow-sm wrap-anywhere"
+            class="min-h-11 max-w-full px-2 py-1 rounded-md text-xs font-medium {% if item.lent_overdue %}bg-shelf-error{% else %}bg-orange-500{% endif %} text-black shadow-sm wrap-anywhere"
             title="{{ _('Loaned to %(name)s', name=item.lent_to) }}">
         {% if item.lent_overdue %}{{ _('Overdue') }}{% else %}{{ _('Loaned') }}{% endif %}
     </button>
@@ -52,7 +52,7 @@
 {% if feature_on('romm') %}
 <a href="/api/romm/items/{{ item.id }}/open" target="_blank" rel="noopener"
    x-show="!selectMode" data-testid="romm-card-action"
-   class="absolute top-2 left-2 z-20 px-2 py-1 rounded-md bg-black/70 border border-white/20 text-white text-[10px] font-medium hover:bg-black/90 transition-colors"
+   class="flex items-center min-h-11 max-w-full wrap-anywhere px-2 py-1 rounded-md bg-black/70 border border-white/20 text-white text-xs font-medium hover:bg-black/90 transition-colors"
    title="{{ _('Open in RomM') }}">RomM ↗</a>
 {% endif %}
 {% endif %}
