@@ -51,6 +51,8 @@ release attestation validates this candidate.
   following **Browse items** includes its additional memberships.
 - Back and reload return to your place in Browse, including the view and
   results beyond the first page.
+- Browse opens and keeps your selection usable even if the browser blocks
+  access to local or session storage.
 
 ### Integration candidate (unreleased; verification pending)
 

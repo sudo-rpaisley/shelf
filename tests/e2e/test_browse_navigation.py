@@ -72,13 +72,15 @@ def test_back_forward_reload_keep_the_same_record_and_view(authed_page, live_ser
     check_place()
 
 
-@pytest.mark.parametrize('failure', ['getter', 'read', 'write'])
+@pytest.mark.parametrize('failure', ['getter', 'localStorage', 'sessionStorage', 'read', 'write'])
 def test_blocked_storage_keeps_current_selection_and_view_usable(authed_page, live_server, catalogue, failure):
     page = authed_page
     page.add_init_script('''(() => {
         function deny() { throw new DOMException('Storage unavailable', 'SecurityError'); }
         if (MODE === 'getter') {
             for (const key of ['localStorage', 'sessionStorage']) Object.defineProperty(window, key, {get: deny});
+        } else if (MODE === 'localStorage' || MODE === 'sessionStorage') {
+            Object.defineProperty(window, MODE, {get: deny});
         } else if (MODE === 'read') Storage.prototype.getItem = deny;
         else Storage.prototype.setItem = Storage.prototype.removeItem = deny;
     })()'''.replace('MODE', repr(failure)))
@@ -98,3 +100,41 @@ def test_blocked_storage_keeps_current_selection_and_view_usable(authed_page, li
         page.get_by_test_id('view-grid').click()
     expect(page.locator(f'a[data-item-id="{catalogue[0]}"]').get_by_text('✓', exact=True)).to_be_visible()
     expect(selected).to_have_text('1 selected')
+
+
+@pytest.mark.parametrize('input_kind', ['keyboard', 'wheel'])
+def test_returning_reader_can_change_course_while_waiting_for_a_batch(authed_page, live_server, catalogue, input_kind):
+    page = authed_page
+    page.goto(live_server['url'] + '/browse?sort=newest')
+    cards = page.locator('#item-grid a[data-item-id]')
+    expect(cards).to_have_count(60)
+    page.evaluate('scrollTo(0, document.documentElement.scrollHeight)')
+    expect(cards).to_have_count(120)
+    cards.nth(85).evaluate("el => el.scrollIntoView({block: 'center'})")
+    goal = page.evaluate('scrollY')
+    held = []
+
+    def hold(route):
+        held.append(route)
+        page.evaluate("document.body.dataset.batchHeld = 'yes'")
+
+    page.route(lambda url: parse_qs(urlsplit(url).query).get('page') == ['2'], hold)
+    page.reload()
+    expect(page.locator('body')).to_have_attribute('data-batch-held', 'yes')
+    assert len(held) == 1
+    try:
+        assert 0 < page.evaluate('scrollY') < goal
+        if input_kind == 'keyboard':
+            page.keyboard.press('Control+Home')
+        else:
+            page.mouse.move(100, 200)
+            page.mouse.wheel(0, -goal)
+        page.wait_for_function('scrollY === 0')
+    finally:
+        held[0].continue_()
+    expect(cards).to_have_count(120)
+    expect(page.locator('.htmx-added')).to_have_count(0)
+    # Let the afterSettle callback and its animation frame both finish.
+    page.evaluate('new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))')
+    assert page.evaluate('scrollY') == 0
+    expect(cards.first).to_be_in_viewport()
