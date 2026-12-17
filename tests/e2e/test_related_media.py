@@ -35,8 +35,9 @@ def test_search_offers_the_shared_creator_first_and_leaves_the_choice_to_the_edi
     panel = page.locator("#related-media-panel")
     panel.get_by_text("Link another catalogue item", exact=True).press("Enter")
     query = panel.locator('input[name="q"]')
-    query.fill("Midsummer")
-    query.press("End")
+    # A single fill before the late-loaded panel settles can make htmx
+    # consider the query unchanged. Exercise the keyboard search itself.
+    query.press_sequentially("Midsummer", delay=20)
     offers = panel.locator('input[name="other_item_id"]')
     expect(offers).to_have_count(2)
     expect(offers.first).to_have_value(str(edition))

@@ -322,7 +322,8 @@ def search_candidates(db, item_id: int, query: str, limit: int = 20, *, editable
     q = query.strip()
     marks = ",".join("?" for _ in excluded)
     filters = [f"({access})", f"i.id NOT IN ({marks})"]
-    bindings = [current["title"], current["subtitle"], item_id, *params, *excluded]
+    subtitle = current["subtitle"] or ""
+    bindings = [current["title"], subtitle, subtitle, item_id, *params, *excluded]
     if q:
         like = f"%{q}%"
         filters.append("(i.title LIKE ? COLLATE NOCASE OR i.authors LIKE ? COLLATE NOCASE "
@@ -331,10 +332,13 @@ def search_candidates(db, item_id: int, query: str, limit: int = 20, *, editable
 
     # Use the indexed identities, not a substring of an artist's name. Keep
     # the fork's looser title matches as fallbacks, also for an empty search.
+    # A missing subtitle is common on one edition. Two different subtitles
+    # still rule out the creator boost, even with an identical main title.
     creator_roles = "('', 'artist', 'composer', 'illustrations', 'illustrator', 'performer')"
     rows = db.execute(
         f"""SELECT i.*, CASE WHEN trim(i.title) = trim(?) COLLATE NOCASE AND trim(i.title) <> ''
-                      AND trim(coalesce(i.subtitle, '')) = trim(coalesce(?, '')) COLLATE NOCASE
+                      AND (trim(coalesce(i.subtitle, '')) = trim(?) COLLATE NOCASE
+                           OR trim(coalesce(i.subtitle, '')) = '' OR trim(?) = '')
                  THEN EXISTS (
                      SELECT 1 FROM item_authors c
                      JOIN item_authors anchor ON anchor.author_id = c.author_id
