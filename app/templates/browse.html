@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block title %}{{ _('Browse') }} — Shelf{% endblock %}
+{% block html_attrs %} data-cover-size-account="{{ user.id|forceescape }}" data-cover-size-mount="{{ request.scope.get('root_path', '')|forceescape }}"{% endblock %}
 {% block content %}
 {% set can_select = can_edit_catalogue|default(false) %}
 {% set can_bulk_edit = can_edit_catalogue|default(false) %}
@@ -95,6 +96,9 @@
                 </div>
             </div>
         </div>
+        <div x-show="viewMode === 'grid'" class="min-w-0 max-w-full mt-3 no-print">
+            {% include "fragments/cover_size_control.html" %}
+        </div>
         {# No x-cloak: filters remain real native GET controls without Alpine. #}
         <div x-show="filtersOpen" x-transition data-testid="filters-panel" class="border-t border-shelf-border mt-3 pt-3 flex flex-wrap items-center gap-2">
             <select id="family-filter" name="media_family_filter" aria-label="{{ _('Media family') }}" hx-get="/api/search" hx-trigger="change" hx-target="#item-grid" hx-include="{{ filter_includes('media_family_filter') }}" class="bg-shelf-bg border border-shelf-border rounded-lg px-3 py-2 text-sm"><option value="">{{ _('All Media') }}</option>{% for key, family in media_families.items() %}<option value="{{ key }}" {{ 'selected' if f.media_family_filter == key else '' }}>{{ _(family.label) }}</option>{% endfor %}</select>
@@ -116,4 +120,5 @@
 <script type="application/json" id="browse-filter-config">{{ browse_filter_config() | tojson }}</script>
 <script type="application/json" id="browse-column-config">{{ browse_column_config() | tojson }}</script>
 <script src="/static/js/browse.js"></script>
+<script src="{{ request.scope.get('root_path', '')|forceescape }}/static/js/cover-size.js"></script>
 {% endblock %}

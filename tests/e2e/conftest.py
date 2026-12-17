@@ -230,7 +230,7 @@ def upc_stub():
 
 @contextlib.contextmanager
 def _boot_server(
-    env_extra: "dict[str, str] | None" = None, *, clear_env=(), upc_stub_url: str
+    env_extra: "dict[str, str] | None" = None, *, clear_env=(), upc_stub_url: str, target="app.main:app"
 ):
     """Start a uvicorn process against a fresh temp DB; yield its coordinates.
 
@@ -283,7 +283,7 @@ def _boot_server(
     proc = subprocess.Popen(
         [
             sys.executable, "-m", "uvicorn",
-            "app.main:app",
+            target,
             "--host", "127.0.0.1",
             "--port", str(port),
         ],

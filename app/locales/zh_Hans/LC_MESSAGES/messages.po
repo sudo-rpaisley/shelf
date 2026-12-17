@@ -3673,3 +3673,15 @@ msgstr "MusicBrainz 拒绝了请求。"
 #: app/routers/music.py:62
 msgid "MusicBrainz search failed."
 msgstr "MusicBrainz 搜索失败。"
+
+#: app/templates/fragments/cover_size_control.html:5
+msgid "Cover size"
+msgstr "封面大小"
+
+#: app/templates/fragments/cover_size_control.html:9
+msgid "Browse grid size, for this account in this browser."
+msgstr "浏览页面的网格大小，仅适用于此浏览器中的当前账户。"
+
+#: app/templates/fragments/cover_size_control.html:10
+msgid "Enable JavaScript to change cover size."
+msgstr "请启用 JavaScript 以调整封面大小。"

@@ -1,6 +1,6 @@
 {% if items %}
 <template x-if="viewMode === 'grid'">
-<div class="cover-grid" data-testid="item-grid">
+<div class="cover-grid" data-testid="item-grid" data-browse-cover-size>
     {% for item in items %}
     {% if item.browse_series_group|default(false) %}
     {% include "fragments/series_card.html" %}
@@ -59,7 +59,7 @@
 </div>
 </template>
 <noscript>
-    <ul class="space-y-2">{% for item in items %}<li><a href="{{ item.browse_series_url if item.browse_series_group|default(false) else item.browse_media_url if item.browse_media_group|default(false) else '/item/' ~ item.id }}" class="text-shelf-accent2">{{ item.series_name if item.browse_series_group|default(false) else item.title }}</a></li>{% endfor %}</ul>
+    <ul class="space-y-2">{% for item in items %}<li><a data-nojs-item-id="{{ item.id }}" href="{{ item.browse_series_url if item.browse_series_group|default(false) else item.browse_media_url if item.browse_media_group|default(false) else '/item/' ~ item.id }}" class="text-shelf-accent2">{{ item.series_name if item.browse_series_group|default(false) else item.title }}</a></li>{% endfor %}</ul>
     {# /browse currently starts at offset zero; the real next-page endpoint
        retains the offset and supplies this same native link list. #}
     {% if has_more is defined and has_more %}<a href="{{ load_more_url }}" class="inline-block mt-4 text-shelf-accent2">{{ _('Load more') }}</a>{% endif %}
