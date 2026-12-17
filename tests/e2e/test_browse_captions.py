@@ -67,6 +67,12 @@ def test_read_and_navigate_cards_by_keyboard(live_server, authed_page, cards, wi
         art = card.locator(".cover-card").bounding_box()
         assert art and art["height"] == pytest.approx(ratio * art["width"], abs=0.25, rel=0)
     expect(second.locator("img")).to_have_attribute("alt", "")
+    # A non-default sort adds the sort chip and Clear all between the
+    # filter controls and the results. Both must remain keyboard reachable.
+    page.keyboard.press("Tab")
+    expect(page.get_by_role("button", name="Sort: Title A–Z", exact=True)).to_be_focused()
+    page.keyboard.press("Tab")
+    expect(page.get_by_role("button", name="Clear all", exact=True)).to_be_focused()
     _tab_to(page, first)
     badge = grid.get_by_test_id("loan-badge")
     _tab_to(page, badge)
