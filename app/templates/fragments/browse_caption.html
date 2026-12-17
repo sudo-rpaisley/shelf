@@ -1,0 +1,8 @@
+{# Keep the link's accessible name and its visible caption together, even on touch screens. #}
+{% macro browse_caption(title, creator=none, detail=none) -%}
+<div class="mt-2 wrap-anywhere" data-browse-caption>
+    <p class="text-shelf-text text-sm font-medium leading-snug group-hover:underline" dir="auto">{{ title }}</p>
+    {% if creator %}<p class="text-shelf-muted text-sm" dir="auto">{{ creator }}</p>{% endif %}
+    {% if detail %}<p class="text-shelf-muted text-xs">{{ detail }}</p>{% endif %}
+</div>
+{%- endmacro %}

@@ -3673,3 +3673,15 @@ msgstr "MusicBrainz ha rifiutato la richiesta."
 #: app/routers/music.py:62
 msgid "MusicBrainz search failed."
 msgstr "Ricerca su MusicBrainz non riuscita."
+
+#: app/templates/fragments/cover_size_control.html:5
+msgid "Cover size"
+msgstr "Dimensione copertine"
+
+#: app/templates/fragments/cover_size_control.html:9
+msgid "Browse grid size, for this account in this browser."
+msgstr "Dimensione della griglia in Sfoglia per questo account e questo browser."
+
+#: app/templates/fragments/cover_size_control.html:10
+msgid "Enable JavaScript to change cover size."
+msgstr "Attiva JavaScript per cambiare la dimensione delle copertine."

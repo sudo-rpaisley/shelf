@@ -16,6 +16,8 @@ release attestation validates this candidate.
 
 ### Added
 
+- Adjust **Cover size** in the Browse grid from 50% to 200%. Shelf remembers
+  your choice for this account in this browser, separately for each mount.
 - Editors can review an exact MusicBrainz pressing for an existing unbound
   music item. Save attaches its tracks and replaces only the selected catalogue
   fields. Copies, artwork and Discogs selections stay with the item.
@@ -30,6 +32,8 @@ release attestation validates this candidate.
 
 ### Changed
 
+- Browse cards show the title and creator beneath the artwork. Use Tab to
+  follow the focus outline between cards and reveal loan details by keyboard.
 - **Related Media search** puts the same title by a shared creator first.
   Editions can still match when only one has a subtitle. Two different
   subtitles keep their usual search order.
