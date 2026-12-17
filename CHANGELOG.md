@@ -44,6 +44,14 @@ release attestation validates this candidate.
 - **Your music** on the Add music page now shows the whole catalogue, 250
   items at a time. Moving between pages keeps your release search in place.
 
+### Fixed
+
+- Browse keeps searches such as `C++` and `R&B` intact when loading more
+  results. Equal sort values now have a stable order. Opening a series and
+  following **Browse items** includes its additional memberships.
+- Back and reload return to your place in Browse, including the view and
+  results beyond the first page.
+
 ### Integration candidate (unreleased; verification pending)
 
 - Reconcile modern upstream capabilities with fork libraries, private activity,

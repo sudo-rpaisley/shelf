@@ -6,7 +6,8 @@
 {% set can_bulk_edit = can_edit_catalogue|default(false) %}
 {% set f = initial_filters or {} %}
 {% set music_browse = f.media_family_filter == 'music' %}
-<div x-data="browsePage" data-initial-query="{{ initial_query or '' }}" data-can-select="{{ '1' if can_select else '0' }}" class="flex flex-col">
+{# Keep the browser from following the loading indicator as each batch lands. #}
+<div x-data="browsePage" data-initial-query="{{ initial_query or '' }}" data-can-select="{{ '1' if can_select else '0' }}" class="flex flex-col [overflow-anchor:none]">
     {% if can_select %}
     {# Sticky, not fixed: the last row can scroll clear of the wrapping bar. #}
     <div x-show="selectMode && selectedIds.length > 0" x-cloak x-transition class="order-last sticky bottom-0 z-40 -mx-4 sm:-mx-6 lg:-mx-8 -mb-6 bg-shelf-card border-t border-shelf-border py-3 px-4 sm:px-6 lg:px-8 shadow-lg">

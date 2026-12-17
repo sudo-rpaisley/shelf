@@ -1,3 +1,26 @@
+// Both acquiring storage and using it can throw. Keep failed writes local to
+// this page so a second column toggle still sees the first, even at quota.
+function browseStorage(open) {
+    const pending = new Map();
+    function write(key, value) {
+        try {
+            if (value === null) open().removeItem(key);
+            else open().setItem(key, value);
+            pending.delete(key);
+        } catch (e) { pending.set(key, value); }
+    }
+    return {
+        getItem(key) {
+            if (pending.has(key)) return pending.get(key);
+            try { return open().getItem(key); } catch (e) { return null; }
+        },
+        setItem: write,
+        removeItem(key) { write(key, null); }
+    };
+}
+const browseDevice = browseStorage(() => localStorage);
+const browseTab = browseStorage(() => sessionStorage);
+
 function browsePage() {
     return {
         selectMode: false,
@@ -12,7 +35,7 @@ function browsePage() {
         bulkLanguageVal: '',
         bulkTagVal: '',
         filterPills: [],
-        viewMode: localStorage.getItem('shelf-view') || 'grid',
+        viewMode: browseDevice.getItem('shelf-view') === 'list' ? 'list' : 'grid',
         // viewMode is the only thing that decides whether the list view
         // exists at all; visibleCols only decides which cells of an existing
         // list are shown. Keep that distinction straight -- it is easy to
@@ -40,11 +63,13 @@ function browsePage() {
             this.visibleCols = this.loadColumns();
             this.searchQuery = this.$el.dataset.initialQuery || '';
             this.canSelect = this.$el.dataset.canSelect === '1';
+            const returningView = restoreBrowsePlace(() => this.viewMode);
+            if (returningView) this.viewMode = returningView;
             this.enhanceSearchForm();
             // Returning to a bare /browse re-applies the last filter set.
             // Falls through to the sort-only restore when there's nothing stored
             // (sessionStorage is per-tab, so a new tab always lands here).
-            if (!this.restoreFilters()) this.restoreSort();
+            if (!returningView && !this.restoreFilters()) this.restoreSort();
             this.syncFilters();
             // Sync filter pills and URL after every HTMX swap.
             // afterSwap, not afterSettle: htmx fires afterSettle on a 20ms
@@ -69,19 +94,19 @@ function browsePage() {
             });
             // Persist sort preference on change
             document.querySelector('[name="sort"]')?.addEventListener('change', function(e) {
-                localStorage.setItem('shelf-sort', e.target.value);
+                browseDevice.setItem('shelf-sort', e.target.value);
             });
             try {
-                var flash = sessionStorage.getItem('shelf-bulk-flash');
+                var flash = browseTab.getItem('shelf-bulk-flash');
                 if (flash) {
-                    sessionStorage.removeItem('shelf-bulk-flash');
+                    browseTab.removeItem('shelf-bulk-flash');
                     flash = JSON.parse(flash);
                     showToast(flash.message, flash.type);
                 }
             } catch (e) {}
             // Show keyboard shortcut hint on first visit
-            if (!localStorage.getItem('shelf-shortcuts-seen')) {
-                localStorage.setItem('shelf-shortcuts-seen', '1');
+            if (!browseDevice.getItem('shelf-shortcuts-seen')) {
+                browseDevice.setItem('shelf-shortcuts-seen', '1');
                 setTimeout(function() { showToast(t('Press ? for keyboard shortcuts'), 'info'); }, 1500);
             }
             // Browse-page keyboard shortcuts
@@ -181,7 +206,7 @@ function browsePage() {
         loadColumns() {
             var stored = null;
             try {
-                var raw = localStorage.getItem('shelf-columns');
+                var raw = browseDevice.getItem('shelf-columns');
                 var parsed = raw ? JSON.parse(raw) : null;
                 // A blob that fails to parse, or parses to something other
                 // than a plain object (null, an array, a string), is exactly
@@ -212,7 +237,7 @@ function browsePage() {
             this.columnDefs().forEach(function(def) {
                 if (!def.locked) out[def.name] = cols[def.name];
             });
-            localStorage.setItem('shelf-columns', JSON.stringify(out));
+            browseDevice.setItem('shelf-columns', JSON.stringify(out));
         },
 
         toggleCol(name) {
@@ -242,7 +267,7 @@ function browsePage() {
             // there is nothing here worth persisting -- an absent key already
             // means "use defaults" in loadColumns(), and writing the defaults
             // out explicitly would just be a slower way of saying that.
-            localStorage.removeItem('shelf-columns');
+            browseDevice.removeItem('shelf-columns');
         },
 
         // Only those mirrored into the address bar, in the order updateUrl()
@@ -314,10 +339,10 @@ function browsePage() {
         restoreSort() {
             // A sort in the URL was already honoured by the server-rendered page.
             if (new URLSearchParams(window.location.search).get('sort')) return;
-            var saved = localStorage.getItem('shelf-sort');
+            var saved = browseDevice.getItem('shelf-sort');
             if (!saved || saved === 'newest') return;
             var sortEl = document.querySelector('[name="sort"]');
-            if (!sortEl || !sortEl.querySelector('option[value="' + saved + '"]')) return;
+            if (!sortEl || !/^[a-z_]+$/.test(saved) || !sortEl.querySelector('option[value="' + saved + '"]')) return;
             this.setControlValue('sort', saved);
             this.runSearch(new URLSearchParams({sort: saved}));
         },
@@ -347,7 +372,7 @@ function browsePage() {
         // Returns true when a restore was performed (and a search fired).
         restoreFilters() {
             if (window.location.search) return false;
-            var stored = sessionStorage.getItem('shelf-browse-qs');
+            var stored = browseTab.getItem('shelf-browse-qs');
             if (!stored) return false;
             var params = new URLSearchParams(stored);
             // #117b: the author chip's name comes from the server, which a
@@ -355,7 +380,7 @@ function browsePage() {
             // an author filter restores as a full page load instead.
             var author = document.querySelector('[name="author_filter"]');
             if (params.get('author_filter') && author && !author.dataset.label) {
-                window.location.replace('/browse?' + stored);
+                window.location.replace(window.location.pathname + '?' + params.toString());
                 return true;
             }
             var applied = new URLSearchParams();
@@ -396,7 +421,7 @@ function browsePage() {
 
         setView(mode) {
             this.viewMode = mode;
-            localStorage.setItem('shelf-view', mode);
+            browseDevice.setItem('shelf-view', mode);
             this.setControlValue('view', mode);
             // Re-trigger search to get correct template
             var trigger = document.querySelector('[name="media_type_filter"]') || document.querySelector('[name="q"]');
@@ -434,19 +459,23 @@ function browsePage() {
 
         updateUrl() {
             var params = new URLSearchParams();
+            // An explicit newest sort must still override a saved sort on Back.
+            var deviceSort = browseDevice.getItem('shelf-sort');
+            var keepNewest = (deviceSort && deviceSort !== 'newest') ||
+                new URLSearchParams(window.location.search).get('sort') === 'newest';
             this.urlFilterNames().forEach(function(name) {
                 var el = document.querySelector('[name="' + name + '"]');
                 if (!el) return;
-                if (name === 'sort' && el.value === 'newest') return;
+                if (name === 'sort' && el.value === 'newest' && !keepNewest) return;
                 if (el.value) params.set(name, el.value);
             });
             var qs = params.toString();
             var url = window.location.pathname + (qs ? '?' + qs : '');
-            history.replaceState(null, '', url);
+            history.replaceState(history.state, '', url);
             // Session-scoped so filters survive a trip to /series and back,
             // but not a new browser session. restoreFilters() replays this.
-            if (qs) sessionStorage.setItem('shelf-browse-qs', qs);
-            else sessionStorage.removeItem('shelf-browse-qs');
+            if (qs) browseTab.setItem('shelf-browse-qs', qs);
+            else browseTab.removeItem('shelf-browse-qs');
         },
 
         clearFilter(name) {
@@ -475,7 +504,7 @@ function browsePage() {
             });
             var author = document.querySelector('[name="author_filter"]');
             if (author) author.dataset.label = '';
-            sessionStorage.removeItem('shelf-browse-qs');
+            browseTab.removeItem('shelf-browse-qs');
             var trigger = document.querySelector('[name="media_type_filter"]') || document.querySelector('[name="q"]');
             if (trigger) htmx.trigger(trigger, 'change');
         },
@@ -484,11 +513,11 @@ function browsePage() {
             if (!this.canSelect) return;
             this.selectMode = !this.selectMode;
             if (!this.selectMode) this.selectedIds = [];
-            localStorage.setItem('shelf-select-used', '1');
+            browseDevice.setItem('shelf-select-used', '1');
         },
 
         maybeShowSelectTip() {
-            this.showSelectTip = !localStorage.getItem('shelf-select-used');
+            this.showSelectTip = !browseDevice.getItem('shelf-select-used');
         },
 
         // item_row / item_card fragments: tap toggles selection in select
@@ -578,7 +607,7 @@ function browsePage() {
                     // The reload below would wipe a toast shown now; init()
                     // shows this one after the page comes back.
                     try {
-                        sessionStorage.setItem('shelf-bulk-flash', JSON.stringify({
+                        browseTab.setItem('shelf-bulk-flash', JSON.stringify({
                             message: data.message, type: data.updated ? 'success' : 'info'
                         }));
                     } catch (e) {}
@@ -613,14 +642,14 @@ function browsePage() {
             }
 
             if (failed === 0) {
-                sessionStorage.setItem('shelf-bulk-flash', JSON.stringify({message: t('Moved {count} items to Trash').replace('{count}', deleted), type: 'success'}));
+                browseTab.setItem('shelf-bulk-flash', JSON.stringify({message: t('Moved {count} items to Trash').replace('{count}', deleted), type: 'success'}));
                 this.selectedIds = [];
                 location.reload();
                 return;
             }
 
             if (deleted > 0) {
-                sessionStorage.setItem('shelf-bulk-flash', JSON.stringify({message: t('Moved {count} items to Trash').replace('{count}', deleted) + '; ' + t('Delete failed for {count} items').replace('{count}', failed), type: 'error'}));
+                browseTab.setItem('shelf-bulk-flash', JSON.stringify({message: t('Moved {count} items to Trash').replace('{count}', deleted) + '; ' + t('Delete failed for {count} items').replace('{count}', failed), type: 'error'}));
                 this.selectedIds = [];
                 location.reload();
             } else {
@@ -634,3 +663,73 @@ function browsePage() {
 document.addEventListener('alpine:init', function () {
     Alpine.data('browsePage', browsePage);
 });
+
+// Adapt Shelf 0.134's per-entry restoration to the fork's account and mount.
+// Only the existing revealed sentinel loads batches; no parallel fetcher.
+function restoreBrowsePlace(currentView) {
+    const shell = document.documentElement.dataset;
+    const account = shell.coverSizeAccount;
+    if (!/^[1-9][0-9]*$/.test(account) || typeof shell.coverSizeMount !== 'string') return null;
+    const key = 'shelf.browsePlace.v1:' + encodeURIComponent(shell.coverSizeMount) + ':u:' + account;
+    const here = () => location.pathname + location.search;
+    function places() {
+        try {
+            const saved = JSON.parse(browseTab.getItem(key));
+            return Array.isArray(saved) ? saved.slice(-10).filter(p => p && typeof p.id === 'string') : [];
+        } catch (e) { return []; }
+    }
+    let id = history.state && history.state.shelfBrowseId;
+    if (typeof id !== 'string' || !id) {
+        id = Date.now().toString(36) + Math.random().toString(36).slice(2);
+        try { history.replaceState({...history.state, shelfBrowseId: id}, ''); }
+        catch (e) { return null; }
+    }
+    const nav = performance.getEntriesByType('navigation')[0];
+    const returning = nav && (nav.type === 'back_forward' || nav.type === 'reload');
+    const place = returning && places().find(p => p.id === id && p.url === here() &&
+        (p.view === 'grid' || p.view === 'list') && Number.isSafeInteger(p.y) && p.y >= 0);
+    let armed = Boolean(place && place.y > 0);
+    window.addEventListener('pagehide', () => {
+        const kept = places().filter(p => p.id !== id);
+        // A reload halfway through a restore should keep its original goal.
+        const y = armed ? place.y : Math.max(0, Math.round(window.scrollY));
+        kept.push({id, url: here(), view: currentView(), y});
+        browseTab.setItem(key, JSON.stringify(kept.slice(-10)));
+    });
+    if (!armed) return place ? place.view : null;
+
+    const inputs = ['wheel', 'touchstart', 'pointerdown'];
+    function end() {
+        armed = false;
+        window.removeEventListener('load', queueStep);
+        document.removeEventListener('htmx:afterSettle', queueStep);
+        inputs.forEach(name => window.removeEventListener(name, end));
+        window.removeEventListener('keydown', onKey);
+    }
+    function onKey(event) {
+        const k = event.key;
+        if (['Shift', 'Control', 'Alt', 'Meta', 'F5'].includes(k)) return;
+        if ((event.ctrlKey || event.metaKey) && k.toLowerCase() === 'r') return;
+        if (event.altKey && (k === 'ArrowLeft' || k === 'ArrowRight')) return;
+        if (event.metaKey && (k === '[' || k === ']')) return;
+        end();
+    }
+    let queued = false;
+    function queueStep() {
+        if (queued) return;
+        queued = true;
+        requestAnimationFrame(() => {
+            queued = false;
+            if (!armed) return;
+            window.scrollTo(0, place.y);
+            if (Math.abs(window.scrollY - place.y) <= 1 || !document.getElementById('load-more')) end();
+        });
+    }
+    // Wait for Alpine to install the active grid/list template before deciding
+    // whether there is another batch. Reader input always takes precedence.
+    window.addEventListener('load', queueStep);
+    document.addEventListener('htmx:afterSettle', queueStep);
+    inputs.forEach(name => window.addEventListener(name, end, {passive: true}));
+    window.addEventListener('keydown', onKey);
+    return place.view;
+}

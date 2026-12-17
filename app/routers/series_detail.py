@@ -42,7 +42,8 @@ async def series_detail_page(
     membership. That mirrors Komga even if two source series share a title.
     Non-Komga callers keep Shelf's case-insensitive name-based behaviour.
     """
-    requested_name = name.strip()
+    # SQLite TRIM in the name-keyed groups removes ordinary spaces only.
+    requested_name = name.strip(' ')
     requested_komga_id = str(komga_series_id or "").strip() or None
     if not requested_name and not requested_komga_id:
         raise HTTPException(status_code=404, detail="Series not found")

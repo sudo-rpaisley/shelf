@@ -44,15 +44,17 @@ from app.services.catalogue_security import require_item_role
 logger = logging.getLogger(__name__)
 COVER_MEDIA_TYPES = tuple(dict.fromkeys((*cover_queue.COVER_REQUEUE_MEDIA_TYPES, "kids_book")))
 
+# Break ties before selecting representatives and paging the display groups.
+# Home's individual additions deliberately use the reverse ID order.
 SORT_OPTIONS = {
-    "newest": (N_("Most Recent"), "i.created_at DESC"),
+    "newest": (N_("Most Recent"), "i.created_at DESC, i.id ASC"),
     "recent": (N_("Recently added (ungrouped)"), "i.created_at DESC, i.id DESC"),
-    "oldest": (N_("Oldest First"), "i.created_at ASC"),
-    "title_asc": (N_("Title A\u2013Z"), "i.title COLLATE NOCASE ASC"),
-    "title_desc": (N_("Title Z\u2013A"), "i.title COLLATE NOCASE DESC"),
-    "author": (N_("Author"), "i.authors COLLATE NOCASE ASC, i.title COLLATE NOCASE ASC"),
-    "year_desc": (N_("Year (Newest)"), "(i.publish_year IS NULL), i.publish_year DESC, i.title COLLATE NOCASE ASC"),
-    "year_asc": (N_("Year (Oldest)"), "(i.publish_year IS NULL), i.publish_year ASC, i.title COLLATE NOCASE ASC"),
+    "oldest": (N_("Oldest First"), "i.created_at ASC, i.id ASC"),
+    "title_asc": (N_("Title A\u2013Z"), "i.title COLLATE NOCASE ASC, i.id ASC"),
+    "title_desc": (N_("Title Z\u2013A"), "i.title COLLATE NOCASE DESC, i.id ASC"),
+    "author": (N_("Author"), "i.authors COLLATE NOCASE ASC, i.title COLLATE NOCASE ASC, i.id ASC"),
+    "year_desc": (N_("Year (Newest)"), "(i.publish_year IS NULL), i.publish_year DESC, i.title COLLATE NOCASE ASC, i.id ASC"),
+    "year_asc": (N_("Year (Oldest)"), "(i.publish_year IS NULL), i.publish_year ASC, i.title COLLATE NOCASE ASC, i.id ASC"),
 }
 
 def _toast_header(message: str, toast_type: str = "success") -> str:
