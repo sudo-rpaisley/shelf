@@ -110,6 +110,9 @@ def test_returning_reader_can_change_course_while_waiting_for_a_batch(authed_pag
     expect(cards).to_have_count(60)
     page.evaluate('scrollTo(0, document.documentElement.scrollHeight)')
     expect(cards).to_have_count(120)
+    page.get_by_test_id('view-grid').click()
+    page.wait_for_load_state('networkidle')
+    expect(cards).to_have_count(120)
     cards.nth(85).evaluate("el => el.scrollIntoView({block: 'center'})")
     goal = page.evaluate('scrollY')
     held = []
@@ -129,7 +132,8 @@ def test_returning_reader_can_change_course_while_waiting_for_a_batch(authed_pag
         else:
             page.mouse.move(100, 200)
             page.mouse.wheel(0, -goal)
-        page.wait_for_function('scrollY === 0')
+        expect(page.locator('html')).to_have_js_property('scrollTop', 0)
+        assert page.evaluate('scrollY') == 0
     finally:
         held[0].continue_()
     expect(cards).to_have_count(120)

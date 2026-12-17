@@ -420,8 +420,11 @@ function browsePage() {
         },
 
         setView(mode) {
-            this.viewMode = mode;
             browseDevice.setItem('shelf-view', mode);
+            // Re-selecting the current layout must not replace the live grid
+            // with page one while its next batch is loading.
+            if (mode === this.viewMode) return;
+            this.viewMode = mode;
             this.setControlValue('view', mode);
             // Re-trigger search to get correct template
             var trigger = document.querySelector('[name="media_type_filter"]') || document.querySelector('[name="q"]');
