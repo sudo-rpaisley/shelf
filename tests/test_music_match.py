@@ -404,6 +404,20 @@ def test_search_hit_does_not_need_a_track_listing(editor_client, item, pressing)
     assert 'name="review"' not in page.text
 
 
+@pytest.mark.parametrize("locale, message", [
+    ("it", "Nessuna uscita corrisponde alla ricerca."),
+    ("zh-CN", "未找到匹配的发行版。"),
+])
+def test_missing_pressing_explained_in_the_readers_language(editor_client, item, monkeypatch, locale, message):
+    monkeypatch.setenv("SHELF_I18N", "on")
+    with respx.mock() as stub:
+        stub.get(ROOT + RID).respond(404)
+        page = editor_client.post(_url(item), data={"release_id": RID}, headers={"Accept-Language": locale})
+    assert page.status_code == 200
+    assert 'role="alert"' in page.text and message in page.text
+    assert 'name="review"' not in page.text
+
+
 @pytest.mark.parametrize("bad_date", ["²²²²-04-03", "1999-02-29", "1999-13"])
 def test_bad_date_declines_visibly(editor_client, item, pressing, bad_date):
     if bad_date == "1999-13":

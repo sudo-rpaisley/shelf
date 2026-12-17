@@ -51,9 +51,15 @@ def _infer_media_type(release: dict) -> str | None:
 def _provider_error(result) -> str | None:
     if result is None or result.found:
         return None
-    return {"rate_limited": "MusicBrainz is rate-limiting requests. Try again shortly.",
-            "transport_failed": "MusicBrainz could not be reached.", "rejected": "MusicBrainz rejected the request.",
-            "no_match": "No matching releases were found."}.get(result.outcome, "MusicBrainz search failed.")
+    if result.outcome == "rate_limited":
+        return i18n.gettext("MusicBrainz is rate-limiting requests. Try again shortly.")
+    if result.outcome == "transport_failed":
+        return i18n.gettext("MusicBrainz could not be reached.")
+    if result.outcome == "rejected":
+        return i18n.gettext("MusicBrainz rejected the request.")
+    if result.outcome == "no_match":
+        return i18n.gettext("No matching releases were found.")
+    return i18n.gettext("MusicBrainz search failed.")
 
 
 _search_error = _provider_error
