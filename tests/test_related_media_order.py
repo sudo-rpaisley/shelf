@@ -52,6 +52,21 @@ def test_multiple_shared_creators_keep_each_result_once_and_ties_stable(db):
     assert [row["id"] for row in blank] == [first, second, ebook, article, different, partial]
 
 
+@pytest.mark.parametrize(("mine", "theirs", "first"), [
+    ("A Novel", None, True), (None, "A Novel", True), ("  ", "A Novel", True),
+    ("A Novel", "  ", True), ("A Novel", "a novel", True), ("A Novel", "A Memoir", False),
+])
+def test_only_conflicting_subtitles_rule_out_the_creator_boost(db, mine, theirs, first):
+    source = _item(db, "Night", "Lee Park", subtitle=mine)
+    earlier = _item(db, "Night", "Sam Day")
+    same = _item(db, "Night", "Lee Park", subtitle=theirs)
+    before = db.total_changes
+    expected = [same, earlier] if first else [earlier, same]
+    for query in ("Night", ""):
+        assert [r["id"] for r in media_groups.search_candidates(db, source, query)] == expected
+    assert db.total_changes == before
+
+
 @pytest.mark.parametrize(("credit", "other"), [
     (None, None), ("Unknown Artist", "Unknown Artist"), ("Various Artists", "Various Artists"),
     ("Kai Nox - translator", "Kai Nox"), ("Kai Nox", "Kai Nox - narrator"),

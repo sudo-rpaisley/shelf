@@ -31,6 +31,8 @@ release attestation validates this candidate.
 ### Changed
 
 - **Related Media search** puts the same title by a shared creator first.
+  Editions can still match when only one has a subtitle. Two different
+  subtitles keep their usual search order.
   Only editions you can link count towards the result limit.
 - **Your music** on the Add music page now shows the whole catalogue, 250
   items at a time. Moving between pages keeps your release search in place.
