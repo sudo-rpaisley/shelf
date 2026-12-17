@@ -1,18 +1,23 @@
-// Both acquiring storage and using it can throw. Keep failed writes local to
-// this page so a second column toggle still sees the first, even at quota.
+// Acquiring, reading and writing storage can each fail independently. Prefer
+// fresh reads for cross-tab changes unless this page has an unsaved edit.
 function browseStorage(open) {
-    const pending = new Map();
+    const fallback = new Map();
+    const pending = new Set();
     function write(key, value) {
+        fallback.set(key, value);
         try {
             if (value === null) open().removeItem(key);
             else open().setItem(key, value);
             pending.delete(key);
-        } catch (e) { pending.set(key, value); }
+        } catch (e) { pending.add(key); }
     }
     return {
         getItem(key) {
-            if (pending.has(key)) return pending.get(key);
-            try { return open().getItem(key); } catch (e) { return null; }
+            if (!pending.has(key)) {
+                try { fallback.set(key, open().getItem(key)); }
+                catch (e) { /* Keep the last value we could read or write. */ }
+            }
+            return fallback.get(key) ?? null;
         },
         setItem: write,
         removeItem(key) { write(key, null); }
