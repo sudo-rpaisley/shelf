@@ -1,4 +1,4 @@
-"""Read-only catalogue summary for Shelf's future Home page.
+"""Read-only catalogue summary for Shelf's Home page.
 
 The dashboard deliberately knows nothing about which media types are physical
 or digital. It reports facts already present in upstream Shelf — catalogue
@@ -9,7 +9,32 @@ service needing edits.
 
 from __future__ import annotations
 
-from app.services import lists
+from app.services import authors, lists
+
+
+def recent_credits(db, items) -> dict:
+    """Link the first credit only if the local index still matches the item."""
+    if not items:
+        return {}
+    marks = ",".join("?" for _ in items)
+    rows = db.execute(
+        "SELECT i.id, i.authors, ia.author_id, ia.role, a.name_key "
+        "FROM items_live i JOIN item_authors ia ON ia.item_id = i.id "
+        "JOIN authors a ON a.id = ia.author_id "
+        f"WHERE ia.position = 0 AND i.id IN ({marks})",
+        [item["id"] for item in items],
+    )
+    credits = {}
+    for row in rows:
+        parsed = authors.parse(row["authors"])
+        if not parsed:
+            continue
+        first = parsed[0]
+        if (first.name_key, first.role) == (row["name_key"], row["role"]):
+            # Use the spelling on this item, not that of another library.
+            credits[row["id"]] = {"id": row["author_id"], "name": first.name,
+                                  "role": first.role, "more": len(parsed) > 1}
+    return credits
 
 
 def dashboard_summary(db, *, recent_limit: int = 8) -> dict:

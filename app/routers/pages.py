@@ -32,7 +32,7 @@ from app.services import user_state, media_groups, libraries
 from app.routers import library_access
 from app.services import item_template, item_write
 from app.services import locations as location_svc
-from app.services.home_dashboard import dashboard_summary
+from app.services.home_dashboard import dashboard_summary, recent_credits
 from app.services.catalogue_security import require_item_role, require_catalogue_role
 from app.database import ensure_periodical_schema
 
@@ -43,19 +43,11 @@ router = APIRouter()
 async def index(request: Request, _=Depends(require_catalogue_role("viewer"))):
     """Shelf's lightweight landing page, separate from the advanced browser."""
     with get_db() as db:
-        type_counts = {
-            row["media_type"]: row["c"]
-            for row in db.execute(
-                "SELECT media_type, COUNT(*) AS c FROM items_live GROUP BY media_type"
-            ).fetchall()
-        }
-        total_items = db.execute("SELECT COUNT(*) AS c FROM items_live").fetchone()["c"]
-        recent_items = db.execute(
-            f"SELECT i.id, i.title, i.authors, i.media_type, i.cover_path, i.created_at, "
-            f"{lists.WISHLISTED_SQL} AS wishlisted "
-            "FROM items_live i ORDER BY i.created_at DESC, i.id DESC LIMIT 8"
-        ).fetchall()
-        summary = dashboard_summary(db, recent_limit=8)
+        # Keep the counts, recent items and their creator links on one snapshot.
+        db.execute("BEGIN")
+        summary = dashboard_summary(db, recent_limit=24)
+        type_counts = {row["media_type"]: row["item_count"] for row in summary["media_types"]}
+        credits = recent_credits(db, summary["recent_items"])
         # Browse's owned=0 is the named actor's personal wishlist, which may
         # overlap ownership. Keep the household acquisition summary separate.
         personal_wishlist, personal_params = browse_filters.personal_wishlist_sql(int(request.state.user["id"]))
@@ -83,8 +75,8 @@ async def index(request: Request, _=Depends(require_catalogue_role("viewer"))):
             **summary,
             "media_type_labels": MEDIA_TYPES,
             "families": families,
-            "total_items": total_items,
-            "recent_items": recent_items,
+            "total_items": summary["total_count"],
+            "recent_credits": credits,
             "personal_wishlist_count": personal_wishlist_count,
             "media_types": MEDIA_TYPES,
             "media_type_rows": summary["media_types"],

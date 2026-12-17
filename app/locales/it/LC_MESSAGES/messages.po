@@ -3685,3 +3685,20 @@ msgstr "Dimensione della griglia in Sfoglia per questo account e questo browser.
 #: app/templates/fragments/cover_size_control.html:10
 msgid "Enable JavaScript to change cover size."
 msgstr "Attiva JavaScript per cambiare la dimensione delle copertine."
+
+#: app/routers/items_common.py:49 app/templates/browse.html:83
+msgid "Recently added (ungrouped)"
+msgstr "Aggiunti di recente (non raggruppati)"
+
+#: app/templates/fragments/home_recent_shelf.html:23
+#, python-format
+msgid "Full credit: %(credit)s"
+msgstr "Crediti completi: %(credit)s"
+
+#: app/templates/fragments/home_recent_shelf.html:34
+msgid "Previous recently added items"
+msgstr "Elementi precedenti aggiunti di recente"
+
+#: app/templates/fragments/home_recent_shelf.html:35
+msgid "Next recently added items"
+msgstr "Elementi successivi aggiunti di recente"

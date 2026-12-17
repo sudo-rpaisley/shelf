@@ -1,0 +1,51 @@
+{% set mount = request.scope.get('root_path', '')|trim('/') %}
+{% set prefix = '/' ~ mount if mount else '' %}
+{% set continuation = prefix ~ '/browse?sort=recent' %}
+{% macro recent_card(item) -%}
+<li data-recent-item="{{ item.id }}" class="w-40 sm:w-48 shrink-0 min-w-0 wrap-anywhere">
+    <a href="{{ prefix }}/item/{{ item.id }}" class="group block">
+        <div class="cover-card relative bg-shelf-card border border-shelf-border rounded-lg overflow-hidden group-hover:border-shelf-accent/50 shadow-lg" data-cover-shape="{{ cover_shape(item.media_type) }}">
+            {% if item.wishlisted %}<span class="absolute top-2 right-2 z-10 px-1.5 py-0.5 bg-shelf-warning/90 text-black rounded-sm text-[10px]">{{ _('Wishlist') }}</span>{% endif %}
+            {% if item.cover_path %}
+            <img src="{{ prefix }}/{{ item.cover_path }}" alt="" loading="lazy">
+            {% else %}
+            <div aria-hidden="true" class="w-full h-full flex items-center justify-center p-3 text-center bg-shelf-hover">
+                <span class="text-xs text-shelf-muted line-clamp-3">{{ item.title }}</span>
+            </div>
+            {% endif %}
+        </div>
+        <p dir="auto" class="text-sm font-medium mt-2 group-hover:underline">{{ item.title }}</p>
+    </a>
+    {% set credit = recent_credits.get(item.id) %}
+    <p dir="auto" class="text-sm text-shelf-muted" data-card-credit>
+        {% if credit %}
+        <a href="{{ prefix }}/browse?author_filter={{ credit.id }}" class="underline hover:text-shelf-accent2" data-creator-link>{{ credit.name }}{% if credit.role %} — {{ credit.role }}{% endif %}</a>
+        {% if credit.more %}<span title="{{ item.authors }}" aria-hidden="true">…</span><span class="sr-only">{{ _('Full credit: %(credit)s', credit=item.authors) }}</span>{% endif %}
+        {% else %}{{ item.authors or _(media_types.get(item.media_type, item.media_type)) }}{% endif %}
+    </p>
+</li>
+{%- endmacro %}
+<section data-recent-shelf aria-labelledby="home-recent-heading">
+    <div class="flex flex-wrap gap-3 items-center justify-between mb-4">
+        <h2 id="home-recent-heading" class="text-xl font-bold"><a class="hover:underline" href="{{ continuation }}">{{ _('Recently added') }}</a></h2>
+        {% if recent_items %}
+        <div class="flex gap-2 items-center">
+            <a href="{{ continuation }}" class="text-sm text-shelf-accent2">{{ _('View all') }}</a>
+            <button type="button" hidden data-recent-action="previous" aria-label="{{ _('Previous recently added items') }}" aria-controls="home-recent-row">←</button>
+            <button type="button" hidden data-recent-action="next" aria-label="{{ _('Next recently added items') }}" aria-controls="home-recent-row">→</button>
+        </div>
+        {% endif %}
+    </div>
+    {% if recent_items %}
+    <ul id="home-recent-row" data-testid="home-recent-items" class="flex gap-3 overflow-x-auto p-1 pb-3 items-start" aria-labelledby="home-recent-heading">
+        {% for item in recent_items[:8] %}{{ recent_card(item) }}{% endfor %}
+        <li data-recent-terminal class="w-40 sm:w-48 shrink-0">
+            <a href="{{ continuation }}" class="flex items-center justify-center min-h-60 text-shelf-accent2 border border-dashed border-shelf-border rounded-lg">{{ _('View all') }}</a>
+        </li>
+    </ul>
+    <template data-recent-overflow data-recent-total="{{ recent_items|length }}">
+        {% for item in recent_items[8:24] %}{{ recent_card(item) }}{% endfor %}
+    </template>
+    <script src="{{ prefix }}/static/js/home-recents.js" defer></script>
+    {% else %}<p class="text-sm text-shelf-muted">{{ _('Your collection is empty.') }}</p>{% endif %}
+</section>
