@@ -110,10 +110,13 @@ def test_returning_reader_can_change_course_while_waiting_for_a_batch(authed_pag
     expect(cards).to_have_count(60)
     page.evaluate('scrollTo(0, document.documentElement.scrollHeight)')
     expect(cards).to_have_count(120)
+    searches = []
+    page.on('request', lambda request: searches.append(request.url)
+            if urlsplit(request.url).path == '/api/search' else None)
     page.get_by_test_id('view-grid').click()
-    page.wait_for_load_state('networkidle')
     expect(cards).to_have_count(120)
     cards.nth(85).evaluate("el => el.scrollIntoView({block: 'center'})")
+    assert searches == []
     goal = page.evaluate('scrollY')
     held = []
 
