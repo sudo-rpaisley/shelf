@@ -16,6 +16,9 @@ release attestation validates this candidate.
 
 ### Added
 
+- Home shows up to 24 recently added items in one row. Use the arrows or
+  scroll to move along it. **View all** opens Browse in the same order, with
+  individual editions and issues listed separately.
 - Adjust **Cover size** in the Browse grid from 50% to 200%. Shelf remembers
   your choice for this account in this browser, separately for each mount.
 - Editors can review an exact MusicBrainz pressing for an existing unbound

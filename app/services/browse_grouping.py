@@ -262,7 +262,9 @@ def fetch_page(
     """
     group_comics = grouping_enabled(db, values)
     group_media = media_grouping_enabled(db)
-    if not group_comics and not group_media:
+    # Home's explicit continuation lists each addition in the same order as
+    # the shelf, even when several additions belong to one series or stack.
+    if values.get("sort") == "recent" or (not group_comics and not group_media):
         return _plain_page(
             db, where, params, order_clause, limit=limit, offset=offset
         )

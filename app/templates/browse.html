@@ -80,6 +80,7 @@
             <label for="collection-sort" class="sr-only">{{ _('Sort browse results') }}</label>
             <select id="collection-sort" name="sort" data-testid="sort-control" hx-get="/api/search" hx-trigger="change" hx-target="#item-grid" hx-include="{{ filter_includes('sort') }}" class="bg-shelf-bg border border-shelf-border rounded-lg px-3 py-2 text-sm max-w-full">
                 {% for key, label in [('newest', 'Most Recent'), ('oldest', 'Oldest First'), ('title_asc', 'Title A–Z'), ('title_desc', 'Title Z–A')] %}<option value="{{ key }}" {{ 'selected' if (f.sort or 'newest') == key else '' }}>{{ _(label) }}</option>{% endfor %}
+                <option value="recent" {{ 'selected' if f.sort == 'recent' else '' }}>{{ _('Recently added (ungrouped)') }}</option>
                 <option id="sort-option-author" value="author" {{ 'selected' if f.sort == 'author' else '' }}>{{ _(browse_creator_label(f.media_type_filter)) }}</option>
                 <option value="year_desc" {{ 'selected' if f.sort == 'year_desc' else '' }}>{{ _('Year (Newest)') }}</option><option value="year_asc" {{ 'selected' if f.sort == 'year_asc' else '' }}>{{ _('Year (Oldest)') }}</option>
             </select>

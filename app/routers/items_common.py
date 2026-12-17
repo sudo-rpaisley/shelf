@@ -46,6 +46,7 @@ COVER_MEDIA_TYPES = tuple(dict.fromkeys((*cover_queue.COVER_REQUEUE_MEDIA_TYPES,
 
 SORT_OPTIONS = {
     "newest": (N_("Most Recent"), "i.created_at DESC"),
+    "recent": (N_("Recently added (ungrouped)"), "i.created_at DESC, i.id DESC"),
     "oldest": (N_("Oldest First"), "i.created_at ASC"),
     "title_asc": (N_("Title A\u2013Z"), "i.title COLLATE NOCASE ASC"),
     "title_desc": (N_("Title Z\u2013A"), "i.title COLLATE NOCASE DESC"),

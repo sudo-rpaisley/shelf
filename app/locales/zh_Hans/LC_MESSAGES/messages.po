@@ -3685,3 +3685,20 @@ msgstr "浏览页面的网格大小，仅适用于此浏览器中的当前账户
 #: app/templates/fragments/cover_size_control.html:10
 msgid "Enable JavaScript to change cover size."
 msgstr "请启用 JavaScript 以调整封面大小。"
+
+#: app/routers/items_common.py:49 app/templates/browse.html:83
+msgid "Recently added (ungrouped)"
+msgstr "最近添加（不分组）"
+
+#: app/templates/fragments/home_recent_shelf.html:23
+#, python-format
+msgid "Full credit: %(credit)s"
+msgstr "完整署名：%(credit)s"
+
+#: app/templates/fragments/home_recent_shelf.html:34
+msgid "Previous recently added items"
+msgstr "上一组最近添加的条目"
+
+#: app/templates/fragments/home_recent_shelf.html:35
+msgid "Next recently added items"
+msgstr "下一组最近添加的条目"
