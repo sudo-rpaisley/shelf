@@ -3702,3 +3702,15 @@ msgstr "Elementi precedenti aggiunti di recente"
 #: app/templates/fragments/home_recent_shelf.html:35
 msgid "Next recently added items"
 msgstr "Elementi successivi aggiunti di recente"
+
+#: app/templates/browse.html:122
+msgid "Could not load results."
+msgstr "Impossibile caricare i risultati."
+
+#: app/templates/browse.html:123
+msgid "Retry"
+msgstr "Riprova"
+
+#: app/templates/browse.html:126
+msgid "Shelf could not confirm the move to Trash. Check the remaining items before trying again."
+msgstr "Shelf non ha potuto confermare lo spostamento nel cestino. Controlla gli elementi rimasti prima di riprovare."

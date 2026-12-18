@@ -26,10 +26,101 @@ function browseStorage(open) {
 const browseDevice = browseStorage(() => localStorage);
 const browseTab = browseStorage(() => sessionStorage);
 
+// The filter form owns both replacement searches and revealed pages. HTMX's
+// replace/drop policy orders requests, but a reply can still arrive during
+// the typing debounce or after the view has detached its old sentinel.
+function watchBrowseRequests(page, onSwap) {
+    const form = document.getElementById('browse-filters');
+    const grid = document.getElementById('item-grid');
+    const key = () => {
+        const params = new URLSearchParams(new FormData(form));
+        params.set('view', page.viewMode);
+        return params.toString();
+    };
+    let displayed = key();
+    let active = null;
+    const events = new AbortController();
+    const options = {signal: events.signal};
+
+    function invalidate() {
+        const old = active;
+        active = null;
+        if (old) old.xhr.abort();
+    }
+    form.addEventListener('input', () => {
+        if (active && active.key !== key()) invalidate();
+    }, options);
+    grid.addEventListener('htmx:confirm', e => {
+        if (e.detail.elt.id !== 'load-more') return;
+        if (active || displayed !== key() || page.searchFailure === 'search') {
+            e.preventDefault();
+        }
+    }, options);
+    function start(event) {
+        const {elt, target, xhr} = event.detail;
+        const append = elt.id === 'load-more';
+        if (!append && target !== grid) return;
+        const request = {xhr, key: key()};
+        const path = new URL(event.detail.pathInfo.finalRequestPath, location.href).pathname;
+        active = request;
+        page.searchFailure = '';
+        // Listen on the source itself: detached nodes do not bubble. Reject
+        // stale responses before HTMX handles headers or out-of-band controls.
+        function beforeLoad(e) {
+            if (e.detail.xhr !== xhr) return;
+            if (active !== request || !elt.isConnected || request.key !== key() ||
+                (xhr.responseURL && new URL(xhr.responseURL).pathname !== path)) {
+                e.preventDefault();
+            }
+        }
+        function finish(e) {
+            if (e.detail.xhr !== xhr) return;
+            elt.removeEventListener('htmx:beforeOnLoad', beforeLoad);
+            elt.removeEventListener('htmx:afterRequest', finish);
+            if (active !== request) return;
+            active = null;
+            // Successful swaps already consumed the request. Never retry a
+            // failed read automatically or replace a newer draft with it.
+            if (elt.isConnected && request.key === key()) {
+                page.searchFailure = append ? 'page' : 'search';
+                if (append) elt.hidden = true;
+            }
+        }
+        elt.addEventListener('htmx:beforeOnLoad', beforeLoad);
+        elt.addEventListener('htmx:afterRequest', finish);
+    }
+    form.addEventListener('htmx:beforeRequest', start, options);
+    grid.addEventListener('htmx:beforeRequest', start, options);
+    grid.addEventListener('htmx:afterSwap', event => {
+        if (!active || event.detail.xhr !== active.xhr) return;
+        active = null;
+        displayed = key();
+        onSwap();
+    }, options);
+    page.retrySearch = () => {
+        if (active || !page.searchFailure) return;
+        const next = grid.querySelector('#load-more');
+        if (page.searchFailure === 'page' && next && displayed === key()) {
+            next.hidden = false;
+            htmx.trigger(next, 'revealed');
+        } else {
+            form.requestSubmit();
+        }
+    };
+    window.addEventListener('pagehide', () => {
+        if (active) page.searchFailure = 'search';
+        invalidate();
+    }, options);
+    return () => { events.abort(); invalidate(); };
+}
+
 function browsePage() {
     return {
         selectMode: false,
         selectedIds: [],
+        bulkBusy: false,
+        unconfirmedMove: false,
+        searchFailure: '',
         canSelect: false,
         showSelectTip: false,
         bulkLocationVal: '',
@@ -71,18 +162,13 @@ function browsePage() {
             const returningView = restoreBrowsePlace(() => this.viewMode);
             if (returningView) this.viewMode = returningView;
             this.enhanceSearchForm();
-            // Returning to a bare /browse re-applies the last filter set.
-            // Falls through to the sort-only restore when there's nothing stored
-            // (sessionStorage is per-tab, so a new tab always lands here).
-            if (!returningView && !this.restoreFilters()) this.restoreSort();
-            this.syncFilters();
-            // Sync filter pills and URL after every HTMX swap.
+            // Sync filter pills and URL once per accepted Browse response.
             // afterSwap, not afterSettle: htmx fires afterSettle on a 20ms
             // timer, so navigating away right after changing a filter cancels
             // it and the querystring never reaches sessionStorage — which
             // would silently defeat restoreFilters(). afterSwap fires on the
             // same elements, the same number of times, but synchronously.
-            document.body.addEventListener('htmx:afterSwap', () => {
+            this._disposeRequests = watchBrowseRequests(this, () => {
                 // htmx does not re-process the filter selects swapped in via
                 // hx-swap-oob — their change triggers die with the replaced
                 // node, so every dropdown change after the first would
@@ -97,6 +183,8 @@ function browsePage() {
                 this.syncFilters();
                 this.updateUrl();
             });
+            if (!returningView && !this.restoreFilters()) this.restoreSort();
+            this.syncFilters();
             // Persist sort preference on change
             document.querySelector('[name="sort"]')?.addEventListener('change', function(e) {
                 browseDevice.setItem('shelf-sort', e.target.value);
@@ -144,6 +232,7 @@ function browsePage() {
         },
 
         destroy() {
+            if (this._disposeRequests) this._disposeRequests();
             if (this._keyHandler) document.removeEventListener('keydown', this._keyHandler);
             if (this._gridObserver) this._gridObserver.disconnect();
         },
@@ -319,11 +408,24 @@ function browsePage() {
                     form.requestSubmit();
                 }
             });
-            form.addEventListener('input', function() { submitted = null; });
-            form.addEventListener('change', function() { submitted = null; });
+            // A new edit to the search text can legitimately repeat a query.
+            // The column picker and sizing slider are in the same form, but
+            // their input events do not change what we just asked Shelf for.
+            form.addEventListener('input', function(e) {
+                if (e.target.name === 'q') submitted = null;
+            });
+            // A filter or layout change can send the new query before the
+            // delayed keyup fires. Remember that request even if it fails:
+            // the reader, not the timer, decides whether to retry. A bubbling
+            // change event arrives *after* HTMX has begun the request.
+            form.addEventListener('htmx:beforeRequest', function(e) {
+                if (e.detail.target.id === 'item-grid') {
+                    submitted = new URLSearchParams(new FormData(form)).toString();
+                }
+            });
             form.addEventListener('htmx:confirm', function(e) {
-                // Enter keyup or a pending type-ahead debounce may follow the
-                // explicit submit. Cancel only that identical q request, not
+                // Enter keyup or a pending type-ahead debounce may follow a
+                // newer request. Cancel only that identical q request, not
                 // a changed query/filter, a retry submit or another control.
                 // confirm runs BEFORE hx-sync replacement; configRequest is
                 // too late, since the duplicate would already have aborted
@@ -544,17 +646,18 @@ function browsePage() {
 
         toggleItem(id) {
             if (!this.canSelectItem(id)) return;
-            var idx = this.selectedIds.indexOf(id);
-            if (idx >= 0) this.selectedIds.splice(idx, 1);
-            else this.selectedIds.push(id);
+            // Keep a new identity even if an item is deselected and selected
+            // again while the previous bulk action is waiting for a reply.
+            this.selectedIds = this.selectedIds.includes(id)
+                ? this.selectedIds.filter(value => value !== id) : this.selectedIds.concat(id);
         },
 
         selectAll() {
-            var self = this;
+            const selected = new Set(this.selectedIds);
             document.querySelectorAll('[data-item-id][data-can-edit-item="1"]').forEach(function(el) {
-                var id = parseInt(el.dataset.itemId);
-                if (self.selectedIds.indexOf(id) < 0) self.selectedIds.push(id);
+                selected.add(parseInt(el.dataset.itemId));
             });
+            this.selectedIds = Array.from(selected);
         },
 
         deselectAll() {
@@ -573,16 +676,19 @@ function browsePage() {
         },
 
         async bulkUpdate(updates) {
-            if (!this.selectedIds.length) return;
+            const ids = this.selectedIds;
+            if (this.bulkBusy || !ids.length) return;
+            this.bulkBusy = true;
             try {
                 var resp = await fetch('/api/items/bulk-update', {
                     method: 'POST',
                     headers: {'Content-Type': 'application/json', 'X-CSRF-Token': window.csrfToken()},
-                    body: JSON.stringify({item_ids: this.selectedIds, updates: updates})
+                    body: JSON.stringify({item_ids: ids, updates: updates})
                 });
                 var data = await resp.json();
-                if (data.ok) {
+                if (resp.ok && !resp.redirected && data.ok === true) {
                     showToast(t('Updated {count} items').replace('{count}', data.updated), 'success');
+                    if (ids !== this.selectedIds) return;
                     this.selectedIds = [];
                     location.reload();
                 } else {
@@ -590,6 +696,8 @@ function browsePage() {
                 }
             } catch (e) {
                 showToast(t('Update failed') + ': ' + e.message, 'error');
+            } finally {
+                this.bulkBusy = false;
             }
         },
 
@@ -598,8 +706,9 @@ function browsePage() {
             // change (or the component re-render) while the fetch is in
             // flight (G2).
             var name = (this.bulkTagVal || '').trim();
-            if (!name || !this.selectedIds.length) return;
+            if (this.bulkBusy || !name || !this.selectedIds.length) return;
             var ids = this.selectedIds;
+            this.bulkBusy = true;
             try {
                 var resp = await fetch('/api/items/bulk-tags', {
                     method: 'POST',
@@ -611,7 +720,11 @@ function browsePage() {
                     })
                 });
                 var data = await resp.json();
-                if (data.ok) {
+                if (resp.ok && !resp.redirected && data.ok === true) {
+                    if (ids !== this.selectedIds) {
+                        showToast(data.message, data.updated ? 'success' : 'info');
+                        return;
+                    }
                     // The reload below would wipe a toast shown now; init()
                     // shows this one after the page comes back.
                     try {
@@ -627,41 +740,49 @@ function browsePage() {
                 }
             } catch (e) {
                 showToast(t('Tag update failed') + ': ' + e.message, 'error');
+            } finally {
+                this.bulkBusy = false;
             }
         },
 
         async bulkDelete() {
-            var ids = this.selectedIds.slice();
-            if (!ids.length || !confirm(t('Move {count} items to Trash?').replace('{count}', ids.length))) return;
-
-            var deleted = 0;
-            var failed = 0;
-            for (var id of ids) {
-                try {
-                    var resp = await fetch('/api/items/' + id, {
+            const ids = this.selectedIds;
+            if (this.bulkBusy || !ids.length || !confirm(t('Move {count} items to Trash?').replace('{count}', ids.length))) return;
+            this.bulkBusy = true;
+            this.unconfirmedMove = false;
+            const moved = new Set();
+            try {
+                for (const id of ids) {
+                    // Stop at the first refusal, lost reply or change of intent.
+                    // Never count a redirect to sign-in as a confirmed move.
+                    if (this.selectedIds !== ids) break;
+                    const resp = await fetch('/api/items/' + id, {
                         method: 'DELETE',
                         headers: {'X-CSRF-Token': window.csrfToken()}
                     });
-                    if (resp.ok) deleted += 1;
-                    else failed += 1;
-                } catch (e) {
-                    failed += 1;
+                    if (resp.redirected || !resp.ok || (await resp.json()).ok !== true) {
+                        showToast(t('Delete failed for {count} items').replace('{count}', 1), 'error');
+                        break;
+                    }
+                    moved.add(id);
                 }
+            } catch (e) {
+                this.unconfirmedMove = true;
+            } finally {
+                this.bulkBusy = false;
             }
-
-            if (failed === 0) {
-                browseTab.setItem('shelf-bulk-flash', JSON.stringify({message: t('Moved {count} items to Trash').replace('{count}', deleted), type: 'success'}));
-                this.selectedIds = [];
-                location.reload();
-                return;
-            }
-
-            if (deleted > 0) {
-                browseTab.setItem('shelf-bulk-flash', JSON.stringify({message: t('Moved {count} items to Trash').replace('{count}', deleted) + '; ' + t('Delete failed for {count} items').replace('{count}', failed), type: 'error'}));
+            if (!moved.size) return;
+            const message = t('Moved {count} items to Trash').replace('{count}', moved.size);
+            if (ids === this.selectedIds && moved.size === ids.length) {
+                browseTab.setItem('shelf-bulk-flash', JSON.stringify({message, type: 'success'}));
                 this.selectedIds = [];
                 location.reload();
             } else {
-                showToast(t('Delete failed for {count} items').replace('{count}', failed), 'error');
+                // Preserve failures, unattempted items and any later selection
+                // in memory, including when there is no session storage.
+                this.selectedIds = this.selectedIds.filter(id => !moved.has(id));
+                showToast(message, 'info');
+                document.getElementById('browse-filters').requestSubmit();
             }
         }
     }

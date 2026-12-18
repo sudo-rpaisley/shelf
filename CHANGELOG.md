@@ -46,6 +46,10 @@ release attestation validates this candidate.
 
 ### Fixed
 
+- Retry a failed Browse search or page load without losing the current
+  selection. Late replies no longer replace a newer search or selection.
+- **Delete Selected** stops at the first failed move to Trash. Confirmed
+  moves leave the selection, so you can check the remaining items and retry.
 - Browse keeps searches such as `C++` and `R&B` intact when loading more
   results. Equal sort values now have a stable order. Opening a series and
   following **Browse items** includes its additional memberships.
