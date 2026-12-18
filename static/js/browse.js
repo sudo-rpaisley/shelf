@@ -408,7 +408,12 @@ function browsePage() {
                     form.requestSubmit();
                 }
             });
-            form.addEventListener('input', function() { submitted = null; });
+            // A new edit to the search text can legitimately repeat a query.
+            // The column picker and sizing slider are in the same form, but
+            // their input events do not change what we just asked Shelf for.
+            form.addEventListener('input', function(e) {
+                if (e.target.name === 'q') submitted = null;
+            });
             // A filter or layout change can send the new query before the
             // delayed keyup fires. Remember that request even if it fails:
             // the reader, not the timer, decides whether to retry. A bubbling

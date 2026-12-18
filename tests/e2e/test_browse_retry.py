@@ -64,9 +64,11 @@ def test_retry_real_search_keeps_the_draft_and_selection(authed_page, live_serve
     _selected(page, collection[0])
 
 
-@pytest.mark.parametrize('action', ['filter', 'view'])
+@pytest.mark.parametrize('action', ['filter', 'view', 'columns'])
 def test_pending_keyup_cannot_replace_or_retry_a_newer_request(authed_page, live_server, collection, action):
     page = authed_page
+    if action == 'columns':
+        page.evaluate("localStorage.setItem('shelf-view', 'list')")
     _select(page, live_server, 'Retry & return', collection[0])
     if action == 'filter':
         page.get_by_test_id('filters-toggle').click()
@@ -77,6 +79,7 @@ def test_pending_keyup_cannot_replace_or_retry_a_newer_request(authed_page, live
         document.body.addEventListener('htmx:confirm', e => {
             if (e.detail.elt.name === 'q' && e.detail.triggeringEvent.type === 'keyup') {
                 document.body.dataset.timerCancelled = String(e.defaultPrevented);
+                document.body.dataset.authorHidden = String(!document.querySelector('input[data-col=author]').checked);
             }
         });
     }''')
@@ -100,6 +103,14 @@ def test_pending_keyup_cannot_replace_or_retry_a_newer_request(authed_page, live
         if action == 'filter':
             page.locator('#type-filter').select_option('book')
             expect(notice).to_be_visible()
+        elif action == 'columns':
+            search.press('Enter')
+            page.get_by_test_id('column-picker').click()
+            page.locator('input[type=checkbox][data-col=author]').uncheck()
+            expect(page.locator('th[data-col=author]')).to_be_hidden()
+            expect(page.locator('body')).to_have_attribute('data-author-hidden', 'true')
+            expect(page.locator('body')).to_have_attribute('data-view-held', 'yes')
+            assert len(held) == 1
         else:
             page.get_by_test_id('view-list').click()
             expect(page.locator('body')).to_have_attribute('data-view-held', 'yes')
