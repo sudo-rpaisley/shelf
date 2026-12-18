@@ -3702,3 +3702,15 @@ msgstr "上一组最近添加的条目"
 #: app/templates/fragments/home_recent_shelf.html:35
 msgid "Next recently added items"
 msgstr "下一组最近添加的条目"
+
+#: app/templates/browse.html:122
+msgid "Could not load results."
+msgstr "无法加载结果。"
+
+#: app/templates/browse.html:123
+msgid "Retry"
+msgstr "重试"
+
+#: app/templates/browse.html:126
+msgid "Shelf could not confirm the move to Trash. Check the remaining items before trying again."
+msgstr "Shelf 无法确认是否已移至回收站。请先检查剩余条目，再重试。"

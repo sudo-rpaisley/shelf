@@ -11,7 +11,7 @@
     {% if can_select %}
     {# Sticky, not fixed: the last row can scroll clear of the wrapping bar. #}
     <div x-show="selectMode && selectedIds.length > 0" x-cloak x-transition class="order-last sticky bottom-0 z-40 -mx-4 sm:-mx-6 lg:-mx-8 -mb-6 bg-shelf-card border-t border-shelf-border py-3 px-4 sm:px-6 lg:px-8 shadow-lg">
-        <div class="max-w-7xl mx-auto flex items-center gap-3 flex-wrap">
+        <fieldset :disabled="bulkBusy" :aria-busy="bulkBusy" data-testid="bulk-controls" class="min-w-0 max-w-7xl mx-auto flex items-center gap-3 flex-wrap disabled:opacity-70">
             <span class="text-sm text-shelf-muted" x-text="selectedLabel"></span>
             {% if can_bulk_edit %}
             <select x-model="bulkLocationVal" aria-label="{{ _('Move to location...') }}" class="bg-shelf-bg border border-shelf-border rounded-lg px-2 py-1 text-sm">
@@ -53,7 +53,7 @@
                 <button type="button" @click="bulkTags('remove')" :disabled="!bulkTagVal" data-testid="bulk-tag-remove" class="px-3 py-1 border border-shelf-border rounded-lg text-xs disabled:opacity-40">{{ _('Remove tag') }}</button>
             </div>
             <button type="button" @click="bulkDelete()" class="px-3 py-1 bg-shelf-error/20 text-shelf-error rounded-lg text-xs ml-auto">{{ _('Delete Selected') }}</button>
-        </div>
+        </fieldset>
     </div>
     {% endif %}
     <div class="flex flex-wrap items-end justify-between gap-3 mb-4">
@@ -117,7 +117,13 @@
         <noscript><button type="submit" class="px-3 py-2 bg-shelf-accent rounded-lg mt-3">{{ _('Search') }}</button></noscript>
     </form>
     <div x-show="filterPills.length > 0" x-cloak class="flex flex-wrap items-center gap-2 mb-4"><template x-for="pill in filterPills" :key="pill.name"><span class="inline-flex items-center gap-1 px-2.5 py-1 bg-shelf-accent/10 text-shelf-accent2 border border-shelf-accent/20 rounded-full text-xs"><span x-text="pill.label"></span><button type="button" @click="clearFilter(pill.name)" :aria-label="pill.label">&times;</button></span></template><button type="button" @click="clearAllFilters()" class="text-xs text-shelf-muted">{{ _('Clear all') }}</button></div>
-    <div id="item-grid">{% include "fragments/item_grid.html" %}</div>
+    <div x-show="searchFailure" x-cloak role="alert" data-testid="browse-search-error"
+         :class="searchFailure === 'page' ? 'order-1' : ''" class="my-3 flex flex-wrap items-center gap-3">
+        <span>{{ _('Could not load results.') }}</span>
+        <button type="button" @click="retrySearch()" class="rounded-lg bg-shelf-accent text-white px-3 py-2">{{ _('Retry') }}</button>
+    </div>
+    <div id="item-grid" hx-sync="#browse-filters:drop">{% include "fragments/item_grid.html" %}</div>
+    <p x-cloak x-show="unconfirmedMove" role="alert" class="my-3 text-shelf-warning">{{ _('Shelf could not confirm the move to Trash. Check the remaining items before trying again.') }}</p>
 </div>
 <script type="application/json" id="browse-filter-config">{{ browse_filter_config() | tojson }}</script>
 <script type="application/json" id="browse-column-config">{{ browse_column_config() | tojson }}</script>
