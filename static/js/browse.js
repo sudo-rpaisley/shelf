@@ -409,10 +409,18 @@ function browsePage() {
                 }
             });
             form.addEventListener('input', function() { submitted = null; });
-            form.addEventListener('change', function() { submitted = null; });
+            // A filter or layout change can send the new query before the
+            // delayed keyup fires. Remember that request even if it fails:
+            // the reader, not the timer, decides whether to retry. A bubbling
+            // change event arrives *after* HTMX has begun the request.
+            form.addEventListener('htmx:beforeRequest', function(e) {
+                if (e.detail.target.id === 'item-grid') {
+                    submitted = new URLSearchParams(new FormData(form)).toString();
+                }
+            });
             form.addEventListener('htmx:confirm', function(e) {
-                // Enter keyup or a pending type-ahead debounce may follow the
-                // explicit submit. Cancel only that identical q request, not
+                // Enter keyup or a pending type-ahead debounce may follow a
+                // newer request. Cancel only that identical q request, not
                 // a changed query/filter, a retry submit or another control.
                 // confirm runs BEFORE hx-sync replacement; configRequest is
                 // too late, since the duplicate would already have aborted

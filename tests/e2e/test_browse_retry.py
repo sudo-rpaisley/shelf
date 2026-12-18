@@ -64,6 +64,67 @@ def test_retry_real_search_keeps_the_draft_and_selection(authed_page, live_serve
     _selected(page, collection[0])
 
 
+@pytest.mark.parametrize('action', ['filter', 'view'])
+def test_pending_keyup_cannot_replace_or_retry_a_newer_request(authed_page, live_server, collection, action):
+    page = authed_page
+    _select(page, live_server, 'Retry & return', collection[0])
+    if action == 'filter':
+        page.get_by_test_id('filters-toggle').click()
+        expect(page.locator('#type-filter')).to_be_visible()
+    search = page.get_by_test_id('search-input')
+    search.fill('Retry & return 00')
+    page.evaluate('''() => {
+        document.body.addEventListener('htmx:confirm', e => {
+            if (e.detail.elt.name === 'q' && e.detail.triggeringEvent.type === 'keyup') {
+                document.body.dataset.timerCancelled = String(e.defaultPrevented);
+            }
+        });
+    }''')
+    requests = []
+    held = []
+
+    def interrupt(route):
+        requests.append(parse_qs(urlsplit(route.request.url).query))
+        if len(requests) > 1:
+            route.continue_()
+        elif action == 'filter':
+            route.fulfill(status=503, body='Unavailable')
+        else:
+            held.append(route)
+            page.evaluate("document.body.dataset.viewHeld = 'yes'")
+
+    page.route('**/api/search?*', interrupt)
+    notice = page.get_by_test_id('browse-search-error')
+    try:
+        search.press('0')
+        if action == 'filter':
+            page.locator('#type-filter').select_option('book')
+            expect(notice).to_be_visible()
+        else:
+            page.get_by_test_id('view-list').click()
+            expect(page.locator('body')).to_have_attribute('data-view-held', 'yes')
+            assert len(held) == 1
+        # Wait for HTMX's genuine delayed attempt, including when the newer
+        # request has already failed and there is no active XHR to protect.
+        expect(page.locator('body')).to_have_attribute('data-timer-cancelled', 'true')
+        assert len(requests) == 1 and requests[0]['q'] == ['Retry & return 000']
+        if action == 'filter':
+            assert requests[0]['media_type_filter'] == ['book']
+        else:
+            assert requests[0]['view'] == ['list']
+    finally:
+        for route in held:
+            route.fulfill(status=503, body='Unavailable')
+    expect(notice).to_be_visible()
+    expect(page.locator('[x-text="selectedLabel"]')).to_have_text('1 selected')
+    notice.get_by_role('button', name='Retry').click()
+    expect(page.locator('#item-grid [data-item-id]')).to_have_count(1)
+    expect(notice).to_be_hidden()
+    assert requests == [requests[0], requests[0]]
+    expect(page.locator(f'#item-grid [data-item-id="{collection[0]}"]')).to_be_visible()
+    expect(page.locator('[x-text="selectedLabel"]')).to_have_text('1 selected')
+
+
 @pytest.mark.parametrize('view', ['grid', 'list'])
 def test_retry_revealed_page_appends_once_in_place(authed_page, live_server, collection, view):
     page = authed_page
