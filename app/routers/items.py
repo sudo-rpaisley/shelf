@@ -929,9 +929,10 @@ async def search_items(
 
     has_more = (offset + per_page) < display_total
 
-    load_more_url = "/api/search?" + browse_filters.querystring(
-        values, extra=[f"page={page + 1}"]
-    )
+    paging = [f"page={page + 1}"]
+    if per_page != DEFAULT_PAGE_SIZE:
+        paging.append(f"per_page={per_page}")
+    load_more_url = "/api/search?" + browse_filters.querystring(values, extra=paging)
 
     # Page 1: full grid wrapper. Page 2+: just cards/rows (appended via outerHTML swap on load-more).
     if page <= 1:

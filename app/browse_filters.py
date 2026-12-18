@@ -147,7 +147,16 @@ def _tag(value):
 
 
 def _series(value):
-    return "i.series_name = ? COLLATE NOCASE", [value]
+    # Match the name used by the series host, including secondary membership.
+    # EXISTS avoids duplicating items that also carry the name on the main row.
+    name = value.strip(' ')
+    if not name:
+        return _NEVER
+    return (
+        "(TRIM(i.series_name) = ? COLLATE NOCASE OR EXISTS ("
+        "SELECT 1 FROM item_series s WHERE s.item_id = i.id AND s.series_name = ? COLLATE NOCASE))",
+        [name, name],
+    )
 
 
 def _collection(value):
@@ -216,9 +225,6 @@ class BrowseFilter:
     #: None for presentation-only filters (sort, view) that participate in the
     #: querystring and hx-include but never narrow the result set.
     condition: ConditionBuilder | None = None
-    #: Percent-encode the value in the load-more querystring (tag names are
-    #: free text and may contain spaces or '&').
-    quote_in_qs: bool = False
     #: Render a removable chip when active. False for `view`, which is a
     #: hidden control carrying the grid/list mode — real state, but not
     #: something the user thinks of as a filter.
@@ -257,14 +263,14 @@ FILTERS: tuple[BrowseFilter, ...] = (
     BrowseFilter("reading_status", prefix=N_("Status"), condition=_column("i.reading_status")),
     BrowseFilter("owned", condition=_owned),
     BrowseFilter("lent_out", condition=_lent_out),
-    BrowseFilter("tag", prefix=N_("Tag"), condition=_tag, quote_in_qs=True),
+    BrowseFilter("tag", prefix=N_("Tag"), condition=_tag),
     # Set from an item page's author link; a hidden control, since hundreds
     # of authors make no usable dropdown. The chip shows the author's name
     # (the control's data-label), never the id.
     BrowseFilter("author_filter", prefix=N_("Author"), condition=_author),
     BrowseFilter("language", prefix=N_("Language"), condition=_column("i.language")),
-    BrowseFilter("series", prefix=N_("Series"), condition=_series, quote_in_qs=True),
-    BrowseFilter("collection", prefix=N_("Collection"), condition=_collection, quote_in_qs=True),
+    BrowseFilter("series", prefix=N_("Series"), condition=_series),
+    BrowseFilter("collection", prefix=N_("Collection"), condition=_collection),
     # `view` is the odd one: client-owned state (localStorage) that is sent to
     # the server so it can pick the grid or list template. It is not a filter
     # the user clears, chips, or reads out of the URL — hence all three opt-outs.
@@ -379,7 +385,8 @@ def querystring(values: Mapping[str, str], extra: Sequence[str] = ()) -> str:
         value = values.get(f.name, "")
         if not f.in_url or not f.is_active(value):
             continue
-        parts.append(f"{f.name}={quote(str(value)) if f.quote_in_qs else value}")
+        # A literal +, & or # is data even in a free-text search on page two.
+        parts.append(f"{f.name}={quote(str(value), safe='')}")
     parts.extend(extra)
     return "&".join(parts)
 
