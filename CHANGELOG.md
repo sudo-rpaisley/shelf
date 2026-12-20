@@ -54,7 +54,8 @@ release attestation validates this candidate.
   results. Equal sort values now have a stable order. Opening a series and
   following **Browse items** includes its additional memberships.
 - Back and reload return to your place in Browse, including the view and
-  results beyond the first page.
+  results beyond the first page, even when the browser has already scrolled
+  to the end of the first batch.
 - Browse opens and keeps your selection usable even if the browser blocks
   access to local or session storage.
 

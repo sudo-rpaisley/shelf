@@ -162,3 +162,82 @@ def test_returning_reader_can_change_course_while_waiting_for_a_batch(authed_pag
     page.evaluate('new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))')
     assert page.evaluate('scrollY') == 0
     expect(cards.first).to_be_in_viewport()
+
+
+@pytest.mark.parametrize('view', ['grid', 'list'])
+def test_restore_reaches_page_three_without_fresh_scroll_notifications(authed_page, live_server, catalogue, view):
+    page = authed_page
+    page.set_viewport_size({'width': 1366, 'height': 800})
+    page.evaluate("view => localStorage.setItem('shelf-view', view)", view)
+    page.goto(live_server['url'] + '/browse?' + urlencode({'q': SEARCH, 'sort': 'newest'}))
+    rows = page.locator('#item-grid [data-item-id]')
+    expect(rows).to_have_count(60)
+    for count in (120, 150):
+        page.evaluate('scrollTo(0, document.documentElement.scrollHeight)')
+        expect(rows).to_have_count(count)
+        expect(page.locator('.htmx-added')).to_have_count(0)
+    target = rows.nth(133)
+    target.evaluate("el => el.scrollIntoView({block: 'center'})")
+    expect(target).to_be_in_viewport()
+    goal = page.evaluate('scrollY')
+    top = target.bounding_box()['y']
+
+    # Model the missing notification separately from the real Back cases:
+    # allow layout and scrolling, but don't deliver scroll events to HTMX.
+    page.add_init_script('''window.addEventListener('scroll', e => {
+        window.__quietScroll = true;
+        e.stopImmediatePropagation();
+    }, {capture: true});''')
+    requests = []
+    page.on('request', lambda r: requests.append(parse_qs(urlsplit(r.url).query))
+            if urlsplit(r.url).path == '/api/search' else None)
+    page.reload()
+    expect(rows).to_have_count(150)
+    expect(page.locator('.htmx-added')).to_have_count(0)
+    page.evaluate('new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))')
+    assert page.evaluate('window.__quietScroll') is True
+    assert [q['page'] for q in requests] == [['2'], ['3']]
+    assert all(q['view'] == [view] and q['q'] == [SEARCH] for q in requests)
+    assert rows.evaluate_all('rows => rows.map(r => r.dataset.itemId)') == catalogue
+    expect(target).to_be_in_viewport()
+    assert abs(page.evaluate('scrollY') - goal) <= 2
+    assert abs(target.bounding_box()['y'] - top) <= 2
+
+
+def test_delayed_reveal_after_failed_restore_waits_for_retry(authed_page, live_server, catalogue):
+    page = authed_page
+    page.goto(live_server['url'] + '/browse?sort=newest')
+    rows = page.locator('#item-grid [data-item-id]')
+    expect(rows).to_have_count(60)
+    page.evaluate('scrollTo(0, document.documentElement.scrollHeight)')
+    expect(rows).to_have_count(120)
+    expect(page.locator('.htmx-added')).to_have_count(0)
+    rows.nth(85).evaluate("el => el.scrollIntoView({block: 'center'})")
+    requests = []
+
+    def interrupt(route):
+        requests.append(route.request.url)
+        if len(requests) == 1:
+            route.fulfill(status=503, body='Unavailable')
+        else:
+            route.continue_()
+
+    page.route('**/api/search?*', interrupt)
+    page.reload()
+    notice = page.get_by_test_id('browse-search-error')
+    expect(notice).to_be_visible()
+    assert len(requests) == 1 and parse_qs(urlsplit(requests[0]).query)['page'] == ['2']
+    # A scroll already queued before the 503 cannot stand in for Retry.
+    page.evaluate('''() => {
+        document.body.addEventListener('htmx:confirm', e => {
+            document.body.dataset.revealBlocked = String(e.defaultPrevented);
+        }, {once: true});
+        htmx.trigger(document.getElementById('load-more'), 'revealed');
+    }''')
+    expect(page.locator('body')).to_have_attribute('data-reveal-blocked', 'true')
+    expect(rows).to_have_count(60)
+    assert len(requests) == 1
+    notice.get_by_role('button', name='Retry').click()
+    expect(rows).to_have_count(120)
+    expect(notice).to_be_hidden()
+    assert requests == [requests[0], requests[0]]
