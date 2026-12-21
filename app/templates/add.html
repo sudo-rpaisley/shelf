@@ -12,10 +12,12 @@
      x-data="manualAddForm" data-manual-host="panel" data-creator-labels='{{ translated_creator_labels() | tojson }}'>
     <div class="flex flex-wrap items-center justify-between gap-3">
         <h1 class="text-2xl font-bold">{{ _('Add') }}</h1>
-        <div class="flex flex-wrap gap-3 text-sm text-shelf-accent2 underline">
-            <a href="{{ mount }}/scan?mode=add">{{ _('Scan an item') }}</a>
-            {% if feature_on('music') %}<a href="{{ mount }}/music/add">{{ _('Add music') }}</a>{% endif %}
-            {% if intake_available and feature_on('intake') %}<a href="{{ mount }}/intake">{{ _('Shelf intake') }}</a>{% endif %}
+        <div data-collection-actions{% if mode == 'wishlist' %} hidden{% endif %}>
+            <div class="flex flex-wrap gap-3 text-sm text-shelf-accent2 underline">
+                <a href="{{ mount }}/scan?mode=add">{{ _('Scan an item') }}</a>
+                {% if feature_on('music') %}<a href="{{ mount }}/music/add">{{ _('Add music') }}</a>{% endif %}
+                {% if intake_available and feature_on('intake') %}<a href="{{ mount }}/intake">{{ _('Shelf intake') }}</a>{% endif %}
+            </div>
         </div>
     </div>
     <p class="text-sm text-shelf-muted">{{ _('Search or enter details by hand. The camera fills in the barcode. Check the details before you save.') }}</p>

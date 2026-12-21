@@ -506,6 +506,11 @@ document.addEventListener('alpine:init', function () {
                 }
                 rootEl.addEventListener('input', cancelCopy, true);
                 rootEl.addEventListener('submit', cancelCopy, true);
+                // Only the picker input is a lookup. The suggestion buttons
+                // still accept Enter, and the Save button still submits.
+                rootEl.querySelector('[data-copy-query]').addEventListener('keydown', e => {
+                    if (e.key === 'Enter') e.preventDefault();
+                });
 
                 // Everything below is panel-only, and the gate is not
                 // decoration: this same component is mounted by every

@@ -66,7 +66,7 @@
             {# "Copy from…" picker (#19): prefills the shared fields from an
                existing item so series entry isn't retyped book by book. #}
             <div class="relative">
-                <input type="text" x-model="copyQuery" @input="onCopyInput()" autocomplete="off"
+                <input type="text" x-model="copyQuery" @input="onCopyInput()" autocomplete="off" data-copy-query
                        aria-label="{{ _('Copy from an existing item (optional)') }}"
                        placeholder="{{ _('Copy from an existing item (optional)') }}"
                        class="w-full bg-shelf-bg border border-shelf-border rounded-lg px-3 py-2 text-sm text-shelf-text focus:ring-2 focus:ring-shelf-accent outline-hidden">
@@ -121,36 +121,9 @@
             <div{% if manual_host == 'panel' %} x-show="mediaType === 'video_game' || mediaType === 'digital_game'"{% if not platform_shown %} style="display:none"{% endif %}{% endif %}>
                 <select name="platform" aria-label="{{ _('Platform') }}"{% if manual_host == 'panel' %} :disabled="mediaType !== 'video_game' && mediaType !== 'digital_game'"{% endif %} class="w-full bg-shelf-bg border border-shelf-border rounded-lg px-3 py-2 text-sm text-shelf-text focus:ring-2 focus:ring-shelf-accent outline-hidden">
                     <option value="">{{ _('Platform (optional)') }}</option>
-                    <option value="atari2600"{% if manual_prefill and manual_prefill.platform == 'atari2600' %} selected{% endif %}>Atari 2600</option>
-                    <option value="atari5200"{% if manual_prefill and manual_prefill.platform == 'atari5200' %} selected{% endif %}>Atari 5200</option>
-                    <option value="atari7800"{% if manual_prefill and manual_prefill.platform == 'atari7800' %} selected{% endif %}>Atari 7800</option>
-                    <option value="nes"{% if manual_prefill and manual_prefill.platform == 'nes' %} selected{% endif %}>NES</option>
-                    <option value="snes"{% if manual_prefill and manual_prefill.platform == 'snes' %} selected{% endif %}>SNES</option>
-                    <option value="n64"{% if manual_prefill and manual_prefill.platform == 'n64' %} selected{% endif %}>Nintendo 64</option>
-                    <option value="gamecube"{% if manual_prefill and manual_prefill.platform == 'gamecube' %} selected{% endif %}>GameCube</option>
-                    <option value="wii"{% if manual_prefill and manual_prefill.platform == 'wii' %} selected{% endif %}>Wii</option>
-                    <option value="wiiu"{% if manual_prefill and manual_prefill.platform == 'wiiu' %} selected{% endif %}>Wii U</option>
-                    <option value="switch"{% if manual_prefill and manual_prefill.platform == 'switch' %} selected{% endif %}>Nintendo Switch</option>
-                    <option value="gameboy"{% if manual_prefill and manual_prefill.platform == 'gameboy' %} selected{% endif %}>Game Boy</option>
-                    <option value="gba"{% if manual_prefill and manual_prefill.platform == 'gba' %} selected{% endif %}>Game Boy Advance</option>
-                    <option value="nds"{% if manual_prefill and manual_prefill.platform == 'nds' %} selected{% endif %}>Nintendo DS</option>
-                    <option value="3ds"{% if manual_prefill and manual_prefill.platform == '3ds' %} selected{% endif %}>Nintendo 3DS</option>
-                    <option value="genesis"{% if manual_prefill and manual_prefill.platform == 'genesis' %} selected{% endif %}>Sega Genesis</option>
-                    <option value="saturn"{% if manual_prefill and manual_prefill.platform == 'saturn' %} selected{% endif %}>Sega Saturn</option>
-                    <option value="dreamcast"{% if manual_prefill and manual_prefill.platform == 'dreamcast' %} selected{% endif %}>Dreamcast</option>
-                    <option value="ps1"{% if manual_prefill and manual_prefill.platform == 'ps1' %} selected{% endif %}>PlayStation</option>
-                    <option value="ps2"{% if manual_prefill and manual_prefill.platform == 'ps2' %} selected{% endif %}>PlayStation 2</option>
-                    <option value="ps3"{% if manual_prefill and manual_prefill.platform == 'ps3' %} selected{% endif %}>PlayStation 3</option>
-                    <option value="ps4"{% if manual_prefill and manual_prefill.platform == 'ps4' %} selected{% endif %}>PlayStation 4</option>
-                    <option value="ps5"{% if manual_prefill and manual_prefill.platform == 'ps5' %} selected{% endif %}>PlayStation 5</option>
-                    <option value="psp"{% if manual_prefill and manual_prefill.platform == 'psp' %} selected{% endif %}>PSP</option>
-                    <option value="vita"{% if manual_prefill and manual_prefill.platform == 'vita' %} selected{% endif %}>PS Vita</option>
-                    <option value="xbox"{% if manual_prefill and manual_prefill.platform == 'xbox' %} selected{% endif %}>Xbox</option>
-                    <option value="xbox360"{% if manual_prefill and manual_prefill.platform == 'xbox360' %} selected{% endif %}>Xbox 360</option>
-                    <option value="xboxone"{% if manual_prefill and manual_prefill.platform == 'xboxone' %} selected{% endif %}>Xbox One</option>
-                    <option value="xboxsx"{% if manual_prefill and manual_prefill.platform == 'xboxsx' %} selected{% endif %}>Xbox Series X/S</option>
-                    <option value="pc"{% if manual_prefill and manual_prefill.platform == 'pc' %} selected{% endif %}>PC</option>
-                    <option value="other"{% if manual_prefill and manual_prefill.platform == 'other' %} selected{% endif %}>{{ _('Other') }}</option>
+                    {% for key, label in (game_platforms or {}).items() %}
+                    <option value="{{ key }}"{% if manual_prefill and manual_prefill.platform == key %} selected{% endif %}>{{ _('Other') if label == 'Other' else label }}</option>
+                    {% endfor %}
                 </select>
             </div>
             {% endif %}

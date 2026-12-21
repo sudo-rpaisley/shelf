@@ -60,6 +60,14 @@ function scanCardOutcome(root) {
     };
 }
 
+// The results list contains previous receipts too. Only this response can
+// confirm a save, and a 200 can also be a non-card configuration error.
+function scanResponseCard(html) {
+    var template = document.createElement('template');
+    template.innerHTML = html;
+    return template.content.querySelector('.scan-result[data-scan-status]');
+}
+
 // Build the typed-scan toast from a card. Split out of the clear-scan-input
 // handler so it is reachable from a test without driving a real scan — the
 // same reason scanCardOutcome is a named function rather than inline.
@@ -373,8 +381,8 @@ document.body.addEventListener('htmx:afterRequest', function (evt) {
         var sr = document.getElementById('title-search-results') || document.getElementById('game-search-results');
         // Validation cards also return 200. Clear only a confirmed add
         // whose original choice still belongs to the displayed results.
-        var receipt = evt.detail.target && evt.detail.target.querySelector('.scan-result');
-        if (sr && sr.contains(el) && evt.detail.xhr.status === 200 && receipt && scanCardOutcome(receipt).ok) {
+        var receipt = evt.detail.xhr.status === 200 && scanResponseCard(evt.detail.xhr.responseText);
+        if (sr && sr.contains(el) && receipt && !receipt.querySelector('[data-scan-error]') && scanCardOutcome(receipt).ok) {
             if (si) si.value = '';
             sr.innerHTML = '';
         }

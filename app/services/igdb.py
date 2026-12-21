@@ -179,7 +179,7 @@ async def search_games(
 
     Returns a `ProviderResult` (`provider="igdb"`) whose **payload is a list**
     of dicts with: igdb_id, title, platform_names, publish_year, publisher,
-    cover_url, summary. It stays a list rather than becoming a single dict —
+    developer, cover_url, summary. It stays a list rather than becoming a single dict —
     the router unwraps `[0]` itself (GOTCHAS G45).
 
     A non-`found` token result is returned **as it stands**, so a rejected
@@ -200,7 +200,7 @@ async def search_games(
     parts = [
         f'search "{_escape(title)}"',
         "fields name, platforms.name, first_release_date, involved_companies.company.name, "
-        "involved_companies.publisher, cover.image_id, summary, franchises.name",
+        "involved_companies.publisher, involved_companies.developer, cover.image_id, summary, franchises.name",
     ]
     if platform and platform in PLATFORM_IDS:
         parts.append(f"where platforms = ({PLATFORM_IDS[platform]})")

@@ -243,7 +243,11 @@
     <!-- Title Search (add/wishlist only) -->
     <div x-show="mode === 'add' || mode === 'wishlist'" x-transition class="mb-6" style="display:none">
         <div class="bg-shelf-card rounded-xl border border-shelf-border p-6">
-            {% if feature_on('music') %}<a id="scan-add-music" href="{{ mount }}/music/add" class="text-sm text-shelf-accent2 underline" hidden>{{ _('Add music') }}</a>{% endif %}
+            <div id="scan-music" hidden>
+                {% if feature_on('music') %}<a id="scan-add-music" x-show="mode === 'add'" x-cloak href="{{ mount }}/music/add" class="text-sm text-shelf-accent2 underline">{{ _('Add music') }}</a>{% endif %}
+                <button type="button" x-show="mode === 'wishlist'" x-cloak data-manual-add :data-manual-add-type="mediaType"
+                        class="text-sm text-shelf-accent2 underline">{{ _('Add to Wishlist') }}</button>
+            </div>
             <div id="scan-title-search">
             <h2 class="text-lg font-semibold mb-3">{{ _('Search by Title') }}</h2>
             <p x-show="mediaType === 'video_game' || mediaType === 'digital_game'" class="text-xs text-shelf-muted mb-4" style="display:none">{{ _('For cartridges or games without a barcode — search IGDB by name and platform.') }}</p>
@@ -255,11 +259,12 @@
             <div class="flex gap-3">
                 <input type="text" id="title-search-input"
                        :placeholder="titlePlaceholder"
-                       class="flex-1 bg-shelf-bg border border-shelf-border rounded-lg px-3 py-2.5 text-shelf-text focus:ring-2 focus:ring-shelf-accent focus:border-transparent outline-hidden placeholder-shelf-muted/50"
-                       hx-get="/api/title-search" hx-trigger="keyup changed delay:400ms"
+                       class="flex-1 min-w-0 bg-shelf-bg border border-shelf-border rounded-lg px-3 py-2.5 text-shelf-text focus:ring-2 focus:ring-shelf-accent focus:border-transparent outline-hidden placeholder-shelf-muted/50"
+                       hx-get="/api/title-search" hx-trigger="keyup changed delay:400ms, shelf-search"
                        hx-target="#title-search-results" hx-swap="innerHTML"
                        hx-include="#platform, #location, #media-type, #scan-mode"
                        name="q">
+                <button type="button" id="scan-title-submit" class="px-3 py-2 bg-shelf-hover rounded-lg text-sm">{{ _('Search') }}</button>
             </div>
             <div id="title-search-results" data-failure="{{ _('Could not load results.') }}" aria-live="polite" class="mt-4"></div>
             </div>

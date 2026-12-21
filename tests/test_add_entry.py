@@ -147,3 +147,21 @@ def test_work_without_isbn_can_be_reviewed_but_only_collection_has_quick_add(edi
     assert len(quick) == (1 if mode == 'add' else 0)
     if quick:
         assert quick[0].one('input', name='isbn').attrs['value'] == '9780306406157'
+
+
+def test_game_search_requests_and_transfers_the_developer_credit(configured, editor_client, monkeypatch):
+    fetch = AsyncMock(return_value=httpx.Response(200, json=[{
+        'id': 201, 'name': 'Game with credits', 'involved_companies': [
+            {'company': {'name': 'First studio'}, 'developer': True},
+            {'company': {'name': 'Second studio'}, 'publisher': True},
+        ],
+    }]))
+    monkeypatch.setattr(igdb, '_get_token', AsyncMock(return_value=pr.found('igdb', 'fixture')))
+    monkeypatch.setattr(outbound, 'fetch', fetch)
+    response = editor_client.get('/api/title-search', params={'media_type': 'video_game', 'q': 'credits', 'review': True})
+    assert response.status_code == 200
+    fetch.assert_awaited_once()
+    assert 'involved_companies.developer' in fetch.await_args.kwargs['content']
+    button = _Markup(response.text).root.one('button', **{'data-review-add': None})
+    assert button.attrs['data-authors'] == 'First studio'
+    assert button.attrs['data-publisher'] == 'Second studio'

@@ -79,18 +79,21 @@
         const error = form.querySelector('[data-add-error]');
         error.hidden = true;
         const host = form.closest('[x-data="manualAddForm"]');
-        const save = {form, host, error, edited: false};
+        const save = {form, host, error, edited: false, cover: form.elements.cover.files[0]};
         pending.set(e.detail.xhr, save);
-        save.edit = () => { save.edited = true; };
+        save.edit = event => {
+            // Typing a new search doesn't edit the draft. Choosing a result does.
+            if (search && search.contains(event.target)) return;
+            if (event.type === 'shelf:reviewed') save.replaced = true;
+            save.edited = true;
+        };
         for (const event of edits) host.addEventListener(event, save.edit);
     });
     document.body.addEventListener('htmx:beforeSwap', e => {
         const detail = e.detail;
         const save = pending.get(detail.xhr);
         if (!save || !detail.shouldSwap) return;
-        const template = document.createElement('template');
-        template.innerHTML = detail.serverResponse;
-        const card = template.content.querySelector('.scan-result[data-scan-status]');
+        const card = scanResponseCard(detail.serverResponse);
         const error = card && card.querySelector('[data-scan-error]');
         save.confirmed = card && !error && scanCardOutcome(card).ok;
         if (!card || error || card.dataset.scanStatus === 'error') {
@@ -114,25 +117,45 @@
         if (!e.detail.successful || !save.reported) {
             save.error.textContent = save.message || save.error.dataset.addError;
             save.error.hidden = false;
-        } else if (save.confirmed && entry && !save.edited) {
-            // Clear the submitted item's details/file only after a receipt.
-            // The format, platform and destination stay with the page.
-            save.form.reset();
+        } else if (save.confirmed && save.host.dataset.manualHost === 'panel') {
+            const fields = save.form.elements;
+            if (!save.edited) {
+                // Scan keeps the format and platform inside the form. Add
+                // keeps them beside the search, outside the reset boundary.
+                const format = fields.media_type?.value;
+                const game = fields.platform?.value;
+                save.form.reset();
+                if (fields.media_type) fields.media_type.value = format;
+                if (fields.platform) fields.platform.value = game;
+            } else if (save.replaced && save.cover && fields.cover.files[0] === save.cover) {
+                fields.cover.value = '';
+            }
         }
     });
 
     if (!entry) {
-        const music = document.getElementById('scan-add-music');
+        const music = document.getElementById('scan-music');
         const titles = document.getElementById('scan-title-search');
         function scanFormat() {
             titles.hidden = !!type.selectedOptions[0]?.hasAttribute('data-music');
-            if (music) music.hidden = !titles.hidden;
-            else titles.parentElement.hidden = titles.hidden;
+            music.hidden = !titles.hidden;
         }
+        // Keep Scan's search-as-you-type behaviour. An unchanged title can
+        // also be submitted explicitly after a platform change or failed read.
+        function searchAgain() { query.dispatchEvent(new Event('shelf-search')); }
+        document.getElementById('scan-title-submit').addEventListener('click', searchAgain);
+        // Run after the input's keyup handler so the explicit trigger also
+        // cancels any debounced lookup (including a pasted title).
+        titles.addEventListener('keyup', e => {
+            if (e.target === query && e.key === 'Enter' && !e.isComposing) searchAgain();
+        });
         type.addEventListener('change', scanFormat);
         document.addEventListener('alpine:initialized', scanFormat);
         return;
     }
+    mode.addEventListener('change', () => {
+        entry.querySelector('[data-collection-actions]').hidden = mode.value === 'wishlist';
+    });
     const status = document.getElementById('default-reading-status');
     const labels = JSON.parse(entry.dataset.statusLabels);
     function formatChanged() {

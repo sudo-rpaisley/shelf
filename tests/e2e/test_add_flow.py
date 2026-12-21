@@ -299,3 +299,201 @@ def test_capture_and_keyboard_scanner_never_submit_or_overwrite_edits(authed_pag
     assert page.evaluate('captures.length === 2 && captures.every(a => a.stopped)')
     assert not any(method == 'POST' or path == '/api/title-search' for method, path in calls)
     expect(page.locator('#scan-results')).to_be_empty()
+
+
+def test_enter_in_copy_picker_does_not_submit_but_suggestion_accepts_enter(authed_page, live_server):
+    page = authed_page
+    insert_item(live_server['data_dir'], title='Keyboard model', authors='Copied credit')
+    calls = _requests(page)
+    page.route('**/api/items/manual', lambda route: route.fulfill(status=204))
+    page.goto(live_server['url'] + '/add')
+    form = page.locator(MANUAL)
+    form.locator('[name=title]').fill('Draft, not ready')
+    picker = form.locator('[data-copy-query]')
+    picker.fill('Keyboard model')
+    suggestion = form.get_by_role('button', name='Keyboard model Copied credit')
+    expect(suggestion).to_be_visible()
+    picker.press('Enter')
+    suggestion.press('Enter')
+    expect(form.locator('[name=authors]')).to_have_value('Copied credit')
+    expect(form.locator('[name=title]')).to_have_value('Draft, not ready')
+    assert not any(method == 'POST' for method, _ in calls)
+
+
+@pytest.mark.parametrize('path', ['/add', '/scan?add=manual'])
+def test_submitted_cover_is_cleared_without_losing_the_next_search(authed_page, live_server, path):
+    page = authed_page
+    held = []
+    page.route('**/api/items/manual', lambda route: held.append(route))
+    page.route('**/api/title-search*', lambda r: r.fulfill(content_type='text/html', body=_results()))
+    page.goto(live_server['url'] + path)
+    form = page.locator('[data-manual-host=panel]').locator(MANUAL)
+    title = form.locator('[name=title]')
+    cover = form.locator('[name=cover]')
+    title.fill('First volume')
+    cover.set_input_files(FILE)
+    with page.expect_request('**/api/items/manual'):
+        form.locator('button[type=submit]').click()
+    query = page.locator('#title-search-input')
+    query.press_sequentially('Second volume')
+    if path == '/add':
+        query.press('Enter')
+    review = page.locator('[data-review-add]')
+    expect(review).to_be_visible()
+    held[0].fulfill(content_type='text/html', body=(
+        '<div class="scan-result" data-scan-status="added" data-scan-item-id="88801">First volume</div>'
+    ))
+    expect(page.locator('[data-scan-item-id="88801"]')).to_have_text('First volume')
+    expect(title).to_have_value('')
+    expect(query).to_have_value('Second volume')
+    expect(cover).to_have_value('')
+    review.click()
+    expect(title).to_have_value(TITLE)
+    assert cover.evaluate('el => el.files.length') == 0
+    assert len(held) == 1
+
+
+@pytest.mark.parametrize('new_cover', [False, True])
+def test_previous_receipt_only_clears_its_own_file_after_review(authed_page, live_server, new_cover):
+    page = authed_page
+    held = []
+    page.route('**/api/items/manual', lambda route: held.append(route))
+    choice = _choice(page, live_server, _results(title='Next edition'))
+    form = page.locator(MANUAL)
+    title = form.locator('[name=title]')
+    cover = form.locator('[name=cover]')
+    title.fill('Submitted edition')
+    cover.set_input_files(FILE)
+    with page.expect_request('**/api/items/manual'):
+        form.locator('button[type=submit]').click()
+    page.once('dialog', lambda dialog: dialog.accept())
+    choice.click()
+    expect(title).to_have_value('Next edition')
+    if new_cover:
+        # Different image, same filename: compare the selected file itself.
+        cover.set_input_files({**FILE, 'buffer': b'next edition image'})
+    held[0].fulfill(content_type='text/html', body=(
+        '<div class="scan-result" data-scan-status="added" data-scan-item-id="88803">Submitted edition</div>'
+    ))
+    expect(page.locator('[data-scan-item-id="88803"]')).to_have_text('Submitted edition')
+    expect(title).to_have_value('Next edition')
+    assert cover.evaluate('el => el.files.length') == int(new_cover)
+    if new_cover:
+        assert cover.evaluate('el => el.files[0].text()') == 'next edition image'
+    assert len(held) == 1
+
+
+def test_wishlist_music_stays_in_the_manual_wishlist_flow(authed_page, live_server):
+    page = authed_page
+    page.goto(live_server['url'] + '/add?mode=wishlist')
+    expect(page.locator('[data-collection-actions]')).to_be_hidden()
+    page.select_option('#scan-mode', 'add')
+    expect(page.locator('[data-collection-actions]')).to_be_visible()
+    page.select_option('#scan-mode', 'wishlist')
+    expect(page.locator('[data-collection-actions]')).to_be_hidden()
+    page.goto(live_server['url'] + '/scan?mode=add')
+    page.select_option('#media-type', 'cd')
+    expect(page.locator('#scan-add-music')).to_be_visible()
+    page.get_by_role('main').get_by_role('button', name='Wishlist', exact=True).click()
+    expect(page.locator('#scan-add-music')).to_be_hidden()
+    page.locator('#scan-music').get_by_role('button', name='Add to Wishlist').click()
+    panel = page.locator('[data-manual-host=panel]')
+    expect(panel.locator('#manual-media-type')).to_have_value('cd')
+    panel.locator('[name=title]').fill('Disc wanted')
+    panel.get_by_role('button', name='Add to Wishlist').click()
+    receipt = page.locator('#scan-results .scan-result').filter(has_text='Disc wanted')
+    expect(receipt).to_have_attribute('data-scan-status', 'wishlisted')
+    with closing(live_db_connection(live_server['data_dir'])) as db:
+        row, = db.execute('SELECT id, media_type, owned FROM items WHERE title=?', ('Disc wanted',)).fetchall()
+        assert row['media_type'] == 'cd' and row['owned'] == 0
+        assert db.execute('SELECT wishlist FROM user_item_state WHERE item_id=?', (row['id'],)).fetchone()[0] == 1
+        assert db.execute('SELECT 1 FROM list_items li JOIN lists l ON li.list_id=l.id WHERE li.item_id=? AND l.slug=?',
+                          (row['id'], 'wishlist')).fetchone()
+
+
+def test_scan_platform_change_rejects_late_results_and_allows_the_same_title(authed_page, live_server):
+    page = authed_page
+    held = []
+    page.route('**/api/title-search*', lambda r: held.append(r))
+    page.goto(live_server['url'] + '/scan?mode=add')
+    page.select_option('#media-type', 'video_game')
+    page.select_option('#platform', 'ps5')
+    query = page.locator('#title-search-input')
+    with page.expect_request('**/api/title-search*'):
+        query.press_sequentially('Same title')
+    page.select_option('#platform', 'pc')
+    page.evaluate('''document.querySelector('#title-search-input').addEventListener(
+        'htmx:afterRequest', () => { document.body.dataset.finishedSearch = 'yes'; }, {once: true})''')
+    held[0].fulfill(content_type='text/html', body=_results('video_game', title='Old choice'))
+    expect(page.locator('body')).to_have_attribute('data-finished-search', 'yes')
+    expect(page.locator('#title-search-results')).to_be_empty()
+    with page.expect_request('**/api/title-search*') as pc:
+        query.press('Enter')
+    assert parse_qs(urlsplit(pc.value.url).query)['platform'] == ['pc']
+    held[1].fulfill(content_type='text/html', body=_results('video_game', title='PC choice'))
+    expect(page.locator('#title-search-results')).to_contain_text('PC choice')
+    page.select_option('#platform', '')
+    expect(page.locator('#title-search-results')).to_be_empty()
+    with page.expect_request('**/api/title-search*') as any_platform:
+        page.locator('#scan-title-submit').click()
+    assert 'platform' not in parse_qs(urlsplit(any_platform.value.url).query)
+    held[2].fulfill(content_type='text/html', body=_results('video_game', title='All platforms'))
+    expect(page.locator('#title-search-results')).to_contain_text('All platforms')
+    expect(query).to_have_value('Same title')
+    assert len(held) == 3
+
+
+@pytest.mark.parametrize('origin', ['review', 'miss'])
+def test_scan_game_keeps_custom_platform_through_save(authed_page, live_server, origin):
+    page = authed_page
+    slug = 'handheld' + origin
+    title = 'Game for ' + slug
+    with closing(live_db_connection(live_server['data_dir'])) as db:
+        db.execute('INSERT INTO game_platforms (slug, name) VALUES (?, ?)', (slug, 'Handheld & ' + origin))
+        db.commit()
+    page.goto(live_server['url'] + '/scan?mode=add')
+    page.select_option('#media-type', 'video_game')
+    page.select_option('#platform', slug)
+    if origin == 'review':
+        page.route('**/api/title-search*', lambda r: r.fulfill(content_type='text/html', body=_results('video_game')))
+        page.locator('#title-search-input').press_sequentially('Custom game')
+        page.locator('[data-review-add]').click()
+        form = page.locator('[data-manual-host=panel] form')
+    else:
+        page.fill('#isbn-input', '823715591034')
+        page.press('#isbn-input', 'Enter')
+        form = page.locator('.scan-result[data-scan-status=not_found] form')
+    expect(form.locator('[name=platform]')).to_have_value(slug)
+    form.locator('[name=title]').fill(title)
+    form.locator('button[type=submit]').click()
+    expect(page.locator('#scan-results .scan-result').filter(has_text=title)).to_have_attribute('data-scan-status', 'added')
+    with closing(live_db_connection(live_server['data_dir'])) as db:
+        row, = db.execute('SELECT platform, media_type FROM items WHERE title=?', (title,)).fetchall()
+        assert row['platform'] == slug and row['media_type'] == 'video_game'
+    if origin == 'review':
+        expect(form.locator('[name=title]')).to_have_value('')
+        expect(form.locator('[name=media_type]')).to_have_value('video_game')
+        expect(form.locator('[name=platform]')).to_have_value(slug)
+
+
+def test_quick_add_only_clears_the_search_for_its_own_receipt(authed_page, live_server):
+    page = authed_page
+    page.route('**/api/title-search*', lambda r: r.fulfill(content_type='text/html', body=_results('video_game', review=False)))
+    replies = iter([
+        '<div class="scan-result" data-scan-status="added" data-scan-item-id="88802">Earlier game</div>',
+        '<p>IGDB not configured.</p>',
+    ])
+    page.route('**/api/games/add', lambda r: r.fulfill(content_type='text/html', body=next(replies)))
+    page.goto(live_server['url'] + '/scan?mode=add')
+    page.select_option('#media-type', 'video_game')
+    query = page.locator('#title-search-input')
+    action = page.locator('#title-search-results [type=submit]')
+    query.press_sequentially('First game')
+    action.click()
+    expect(page.locator('#scan-results')).to_contain_text('Earlier game')
+    expect(query).to_have_value('')
+    query.press_sequentially('Next game')
+    action.click()
+    expect(page.locator('#scan-results')).to_contain_text('IGDB not configured.')
+    expect(query).to_have_value('Next game')
+    expect(page.locator('[data-review-add]')).to_be_visible()
