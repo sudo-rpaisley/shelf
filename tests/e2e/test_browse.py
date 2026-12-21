@@ -504,25 +504,24 @@ def test_browse_url_state_preserved(live_server, authed_page):
 
 
 def _reset_browse_storage(page, base_url):
-    """Other tests in this module share the live server's browser context, so
-    a stale shelf-sort / shelf-view / shelf-browse-qs would decide the outcome
-    here. Clear them from the page's own origin before each scenario."""
+    """Clear remembered preferences on this server's origin before each scenario."""
     page.goto(f"{base_url}/browse")
     page.evaluate("() => { localStorage.clear(); sessionStorage.clear(); }")
 
 
-def test_browse_sort_restored_in_new_session(live_server, authed_page):
+def test_browse_sort_restored_in_new_session(isolated_sort_session):
     """Issue #13: the sort-only restore path (no stored filter querystring —
     e.g. a brand new tab, since sessionStorage is per-tab) set the select's
     value but fired the request with htmx.trigger, which is unreliable at init
     time. The dropdown showed the saved sort while the rows stayed in the
     server's default newest-first order. Both must now agree."""
-    # The default newest sort intentionally has no tie-break for rows inserted
-    # in the same second. Rather than assuming one undefined order, observe the
-    # probe pair and choose the alphabetical sort that reverses it. The test
-    # then remains meaningful whichever tie order SQLite happened to return.
-    insert_item(live_server["data_dir"], title="Zza Sortprobe Alpha", media_type="book", isbn="9780009990113")
-    insert_item(live_server["data_dir"], title="Zzb Sortprobe Beta", media_type="book", isbn="9780009990120")
+    live_server, authed_page = isolated_sort_session
+    # Reproduce inserts across a second boundary. Newest puts Beta first;
+    # sorting by title ascending must bring Alpha to the top.
+    insert_item(live_server["data_dir"], title="Zza Sortprobe Alpha", media_type="book", isbn="9780009990113",
+                created_at="2026-01-01 00:00:00")
+    insert_item(live_server["data_dir"], title="Zzb Sortprobe Beta", media_type="book", isbn="9780009990120",
+                created_at="2026-01-01 00:00:01")
 
     _reset_browse_storage(authed_page, live_server["url"])
     authed_page.goto(f"{live_server['url']}/browse")
@@ -533,6 +532,7 @@ def test_browse_sort_restored_in_new_session(live_server, authed_page):
     assert "sort=" not in authed_page.url
     default_text = grid.inner_text()
     default_alpha_first = default_text.index("Zza Sortprobe Alpha") < default_text.index("Zzb Sortprobe Beta")
+    assert not default_alpha_first
 
     sort_value = "title_desc" if default_alpha_first else "title_asc"
     first_title = "Zzb Sortprobe Beta" if sort_value == "title_desc" else "Zza Sortprobe Alpha"

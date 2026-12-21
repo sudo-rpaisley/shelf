@@ -853,6 +853,25 @@ def authed_page(live_server, browser, setup_admin):
 
 
 @pytest.fixture
+def isolated_sort_session(server_factory, browser):
+    """Keep the pagination tests' earlier books out of the two-item sort probes."""
+    server = server_factory({"SHELF_I18N": "on"})
+    credentials = _run_setup_wizard(browser, server["url"])
+    context = browser.new_context()
+    page = attach_page_guard(context.new_page())
+    try:
+        page.goto(f"{server['url']}/login")
+        page.fill("input[name=username]", credentials["username"])
+        page.fill("input[name=password]", credentials["password"])
+        page.click("button[type=submit]")
+        page.wait_for_url(f"{server['url']}/", timeout=10_000)
+        yield server, page
+        assert_page_clean(page)
+    finally:
+        context.close()
+
+
+@pytest.fixture
 def page(live_server, browser, setup_admin):
     """New unauthenticated page (setup has already run so login page shows)."""
     ctx = browser.new_context()

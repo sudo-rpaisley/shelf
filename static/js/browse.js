@@ -52,7 +52,9 @@ function watchBrowseRequests(page, onSwap) {
     }, options);
     grid.addEventListener('htmx:confirm', e => {
         if (e.detail.elt.id !== 'load-more') return;
-        if (active || displayed !== key() || page.searchFailure === 'search') {
+        // A queued reveal may arrive after a failed append. Only Retry
+        // unhides the sentinel and can start that page again.
+        if (e.detail.elt.hidden || active || displayed !== key() || page.searchFailure === 'search') {
             e.preventDefault();
         }
     }, options);
@@ -851,7 +853,12 @@ function restoreBrowsePlace(currentView) {
             queued = false;
             if (!armed) return;
             window.scrollTo(0, place.y);
-            if (Math.abs(window.scrollY - place.y) <= 1 || !document.getElementById('load-more')) end();
+            const next = document.getElementById('load-more');
+            if (Math.abs(window.scrollY - place.y) <= 1 || !next) return end();
+            // Back can already be at the end of this batch. Scrolling to
+            // that same limit emits no new scroll event for HTMX to see.
+            // Use the normal sentinel and its in-flight and retry guards.
+            if (!next.hidden) htmx.trigger(next, 'revealed');
         });
     }
     // Wait for Alpine to install the active grid/list template before deciding
