@@ -312,22 +312,8 @@ function scanPage() {
             this.$watch('mediaType', function () { self.refreshStatusLabels(); });
             this.$watch('mode', function () { self.refreshStatusLabels(); });
 
-            // One delegated listener for every way in (#120). A button in a
-            // swapped-in search-result fragment has no reliable Alpine scope
-            // and the CSP forbids inline onclick, so each way in is a plain
-            // button carrying three data attributes and no JS of its own —
-            // and it survives every HTMX swap.
-            document.addEventListener('click', function (e) {
-                var btn = e.target.closest ? e.target.closest('[data-manual-add]') : null;
-                if (!btn) return;
-                e.preventDefault();
-                self.manualOpen = true;
-                window.dispatchEvent(new CustomEvent('shelf:manual-add', {
-                    detail: {
-                        title: btn.dataset.manualAddTitle || '',
-                        media_type: btn.dataset.manualAddType || ''
-                    }
-                }));
+            window.addEventListener('shelf:manual-add', function () {
+                if (self.mode === 'add' || self.mode === 'wishlist') self.manualOpen = true;
             });
             var form = document.querySelector('form[hx-post="/api/scan"]');
             this._shelfFlow = createShelfFillFlow({

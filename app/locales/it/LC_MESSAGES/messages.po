@@ -3714,3 +3714,28 @@ msgstr "Riprova"
 #: app/templates/browse.html:126
 msgid "Shelf could not confirm the move to Trash. Check the remaining items before trying again."
 msgstr "Shelf non ha potuto confermare lo spostamento nel cestino. Controlla gli elementi rimasti prima di riprovare."
+
+#: app/templates/add.html:10 app/templates/scan.html:294
+msgid "Replace the catalogue details in your draft?"
+msgstr "Sostituire i dati di catalogo nella bozza?"
+
+#: app/templates/add.html:11 app/templates/scan.html:295
+msgid "Replace the barcode in your draft?"
+msgstr "Sostituire il codice a barre nella bozza?"
+
+#: app/templates/add.html:21
+msgid "Search or enter details by hand. The camera fills in the barcode. Check the details before you save."
+msgstr "Cerca o inserisci i dati a mano. La fotocamera compila il campo del codice a barre. Controlla i dati prima di salvare."
+
+#: app/templates/add.html:53 app/templates/scan.html:30
+#: app/templates/scan.html:31
+msgid "Review before adding"
+msgstr "Controlla prima di aggiungere"
+
+#: app/templates/add.html:54
+msgid "Check the edition and barcode against your copy. Save uses these fields, without linking to a provider."
+msgstr "Verifica che edizione e codice a barre corrispondano alla tua copia. Il salvataggio usa questi campi senza creare un collegamento a un fornitore."
+
+#: app/templates/fragments/manual_add_form.html:201
+msgid "Save could not be confirmed. Check your library before trying again."
+msgstr "Impossibile confermare il salvataggio. Controlla la tua biblioteca prima di riprovare."

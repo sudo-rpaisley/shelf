@@ -71,6 +71,9 @@ class ProviderResult:
     provider: str
     payload: Any = None
     status: int | None = None
+    # Keep no_match for lookup/cascade callers. A title search must also
+    # distinguish an unreadable 200 response from an empty catalogue page.
+    unreadable: bool = False
 
     @property
     def found(self) -> bool:
@@ -89,8 +92,8 @@ def found(provider: str, payload: Any, *, status: int | None = 200) -> ProviderR
     return ProviderResult("found", provider, payload, status)
 
 
-def no_match(provider: str, *, status: int | None = None) -> ProviderResult:
-    return ProviderResult("no_match", provider, None, status)
+def no_match(provider: str, *, status: int | None = None, unreadable: bool = False) -> ProviderResult:
+    return ProviderResult("no_match", provider, None, status, unreadable=unreadable)
 
 
 def no_credential(provider: str) -> ProviderResult:

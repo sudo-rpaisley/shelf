@@ -219,11 +219,15 @@ async def search_games(
         if classified is not None:
             return classified
 
+        games = resp.json()
+        if not isinstance(games, list):
+            return provider_result.no_match("igdb", status=resp.status_code, unreadable=True)
         results = []
-        for game in resp.json():
-            results.append(_parse_game(game))
+        for game in games:
+            if isinstance(game.get("name"), str) and game["name"].strip():
+                results.append(_parse_game(game))
         if not results:
-            return provider_result.no_match("igdb", status=resp.status_code)
+            return provider_result.no_match("igdb", status=resp.status_code, unreadable=bool(games))
         return provider_result.found("igdb", results, status=resp.status_code)
     except Exception:
         logger.debug("IGDB search error", exc_info=True)

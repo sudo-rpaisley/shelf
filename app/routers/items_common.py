@@ -573,6 +573,7 @@ async def _scan_upc(request: Request, templates, upc_code: str, media_type: str,
         return templates.TemplateResponse(
             request, "fragments/scan_result.html",
             {"status": "not_found", "isbn": upc_norm, "media_type": media_type,
+             "mode": mode, "manual_prefill": {"location_id": location_id},
              "message": i18n.gettext("Not found — add manually below"), "preview_cover": None,
              "enrich_status": scan_outcome.not_found_status(product_result),
              "locations": _manual_form_locations()},
@@ -719,6 +720,7 @@ async def _scan_upc_game(request: Request, templates, upc_norm: str, product: di
         return templates.TemplateResponse(
             request, "fragments/scan_result.html",
             {"status": "not_found", "isbn": upc_norm, "media_type": "video_game",
+             "mode": mode, "manual_prefill": {"location_id": location_id, "platform": platform},
              "message": i18n.gettext("Not found — add manually below"), "preview_cover": None,
              "enrich_status": scan_outcome.not_found_status(product_result),
              "locations": _manual_form_locations()},

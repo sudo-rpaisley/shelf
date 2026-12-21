@@ -552,6 +552,7 @@ async def _scan_isbn_inner(request, isbn, media_type, location_id, platform, mod
                 request, "fragments/scan_result.html",
                 {
                     "status": "not_found", "isbn": isbn13, "media_type": media_type,
+                    "mode": mode, "manual_prefill": {"location_id": location_id},
                     "message": i18n.gettext("Not found — add manually below"),
                     "preview_cover": preview_cover,
                     "enrich_status": scan_outcome.not_found_status(cascade),

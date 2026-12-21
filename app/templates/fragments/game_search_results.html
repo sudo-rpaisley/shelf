@@ -1,10 +1,11 @@
 {% if results %}
+{% from 'fragments/add_review.html' import review with context %}
 <div class="space-y-2">
     {% for game in results %}
     <div class="bg-shelf-bg rounded-lg border border-shelf-border p-3 flex items-center gap-4">
-        {% if game.cover_url %}
+        {% if game.cover_url and not review_only %}
         <img src="{{ game.cover_url }}" class="w-12 h-16 object-cover rounded-sm shrink-0" alt="">
-        {% else %}
+        {% elif not review_only %}
         <div class="w-12 h-16 bg-shelf-hover rounded-sm flex items-center justify-center text-shelf-muted text-xs shrink-0">?</div>
         {% endif %}
         <div class="flex-1 min-w-0">
@@ -17,7 +18,9 @@
             {% if game.series_name %}
             <p class="text-xs text-shelf-muted/70">{{ game.series_name }}</p>
             {% endif %}
+            {{ review(game, media_type) }}
         </div>
+        {% if not review_only %}
         <form hx-post="/api/games/add" hx-target="#scan-results" hx-swap="afterbegin"
               data-after-request="clear-title-search">
             <input type="hidden" name="igdb_id" value="{{ game.igdb_id }}">
@@ -31,6 +34,7 @@
                 {{ _('Add') }}
             </button>
         </form>
+        {% endif %}
     </div>
     {% endfor %}
 </div>
@@ -40,7 +44,7 @@
 <p class="text-sm text-shelf-muted">{{ _('No games found. Try a different title or remove the platform filter.') }}</p>
 <button type="button" data-manual-add
         data-manual-add-title="{{ query }}"
-        data-manual-add-type="video_game"
+        data-manual-add-type="{{ media_type }}"
         class="mt-2 px-3 py-1.5 bg-shelf-card border border-shelf-border text-shelf-text rounded-lg text-xs font-medium hover:border-shelf-accent transition-colors">
     {{ _('Add it by hand') }}
 </button>

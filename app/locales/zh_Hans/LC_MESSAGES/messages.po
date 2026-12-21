@@ -3714,3 +3714,28 @@ msgstr "重试"
 #: app/templates/browse.html:126
 msgid "Shelf could not confirm the move to Trash. Check the remaining items before trying again."
 msgstr "Shelf 无法确认是否已移至回收站。请先检查剩余条目，再重试。"
+
+#: app/templates/add.html:10 app/templates/scan.html:294
+msgid "Replace the catalogue details in your draft?"
+msgstr "要替换草稿中的编目信息吗？"
+
+#: app/templates/add.html:11 app/templates/scan.html:295
+msgid "Replace the barcode in your draft?"
+msgstr "要替换草稿中的条形码吗？"
+
+#: app/templates/add.html:21
+msgid "Search or enter details by hand. The camera fills in the barcode. Check the details before you save."
+msgstr "搜索或手动输入详细信息。相机会填入条形码。保存前请核对信息。"
+
+#: app/templates/add.html:53 app/templates/scan.html:30
+#: app/templates/scan.html:31
+msgid "Review before adding"
+msgstr "添加前核对"
+
+#: app/templates/add.html:54
+msgid "Check the edition and barcode against your copy. Save uses these fields, without linking to a provider."
+msgstr "请对照实物核对版本和条形码。保存时将使用这些字段，不会关联数据提供方。"
+
+#: app/templates/fragments/manual_add_form.html:201
+msgid "Save could not be confirmed. Check your library before trying again."
+msgstr "无法确认是否已保存。请先检查你的馆藏，再重试。"

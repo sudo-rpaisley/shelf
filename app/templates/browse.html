@@ -62,6 +62,8 @@
             {% if music_browse and can_select and feature_on('music') %}
             <form method="post" action="/api/music/repair-artwork"><button type="submit" data-testid="find-music-artwork" class="px-3 py-2 rounded-lg bg-shelf-hover border border-shelf-border text-sm">{{ _('Find missing artwork') }}</button></form>
             <a href="/music/add" data-testid="add-music" class="px-3 py-2 rounded-lg bg-shelf-accent text-white text-sm">{{ _('Add music') }}</a>
+            {% elif can_select %}
+            <a href="{{ request.scope.get('root_path', '').rstrip('/') }}/add" data-testid="browse-add" class="px-3 py-2 rounded-lg bg-shelf-accent text-white text-sm">{{ _('Add') }}</a>
             {% endif %}
             {% if can_select %}<div x-show="selectMode" x-cloak class="flex items-center gap-1"><button type="button" @click="selectAll()" data-testid="select-all" class="px-2 py-1 text-xs text-shelf-accent2">{{ _('Select All') }}</button><button type="button" @click="deselectAll()" x-show="selectedIds.length > 0" class="px-2 py-1 text-xs text-shelf-accent2">{{ _('Deselect All') }}</button></div>{% endif %}
         </div>

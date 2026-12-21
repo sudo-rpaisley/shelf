@@ -172,11 +172,13 @@ async def search_movies(
         return classified
 
     try:
-        results = resp.json().get("results", [])[:limit]
+        results = resp.json()["results"]
+        if not isinstance(results, list):
+            return provider_result.no_match("tmdb", status=resp.status_code, unreadable=True)
         movies = []
-        for movie in results:
+        for movie in results[:limit]:
             title = movie.get("title")
-            if not title:
+            if not isinstance(title, str) or not title.strip():
                 continue
             cover_url = image_url(movie["poster_path"]) if movie.get("poster_path") else None
             year = movie.get("release_date", "")[:4]
@@ -188,10 +190,10 @@ async def search_movies(
                 "cover_url": cover_url,
             })
         if not movies:
-            return provider_result.no_match("tmdb", status=resp.status_code)
+            return provider_result.no_match("tmdb", status=resp.status_code, unreadable=bool(results))
         return provider_result.found("tmdb", movies, status=resp.status_code)
     except Exception:
-        return provider_result.no_match("tmdb", status=resp.status_code)
+        return provider_result.no_match("tmdb", status=resp.status_code, unreadable=True)
 
 
 async def search_posters(tmdb_id: int, api_key: str, client: httpx.AsyncClient, limit: int = 12) -> list[dict]:

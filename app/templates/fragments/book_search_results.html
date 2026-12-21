@@ -1,10 +1,11 @@
 {% if results %}
+{% from 'fragments/add_review.html' import review with context %}
 <div class="space-y-2">
     {% for book in results %}
     <div class="bg-shelf-bg rounded-lg border border-shelf-border p-3 flex items-center gap-4">
-        {% if book.cover_url %}
+        {% if book.cover_url and not review_only %}
         <img src="{{ book.cover_url }}" class="w-12 h-16 object-cover rounded-sm shrink-0" alt="">
-        {% else %}
+        {% elif not review_only %}
         <div class="w-12 h-16 bg-shelf-hover rounded-sm flex items-center justify-center text-shelf-muted text-xs shrink-0">?</div>
         {% endif %}
         <div class="flex-1 min-w-0">
@@ -17,8 +18,9 @@
             {% if book.isbn %}
             <p class="text-xs text-shelf-muted/70 font-mono">{{ book.isbn }}</p>
             {% endif %}
+            {{ review(book, media_type) }}
         </div>
-        {% if book.isbn %}
+        {% if book.isbn and not review_only %}
         <form hx-post="/api/books/add" hx-target="#scan-results" hx-swap="afterbegin"
               data-after-request="clear-title-search">
             <input type="hidden" name="isbn" value="{{ book.isbn }}">
@@ -31,7 +33,7 @@
                 {{ _('Add') }}
             </button>
         </form>
-        {% else %}
+        {% elif not book.isbn %}
         <span class="text-xs text-shelf-muted/50">{{ _('No ISBN') }}</span>
         {% endif %}
     </div>

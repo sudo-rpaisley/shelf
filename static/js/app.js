@@ -288,12 +288,12 @@ document.addEventListener('keydown', function(e) {
 // --- Search-result form sync ---
 // Replaces the inline scripts formerly embedded in the book/dvd/game
 // search-result fragments (inline scripts cannot execute under the CSP).
-document.body.addEventListener('htmx:afterSwap', function() {
+function syncSearchDestinations() {
     var loc = document.getElementById('location');
     var plat = document.getElementById('platform');
     if (loc) {
         document.querySelectorAll('.book-loc-sync, .dvd-loc-sync, .game-loc-sync').forEach(function(el) {
-            el.value = loc.value;
+            el.value = loc.disabled ? '' : loc.value;
         });
     }
     if (plat) {
@@ -301,6 +301,12 @@ document.body.addEventListener('htmx:afterSwap', function() {
             el.value = plat.value;
         });
     }
+}
+document.body.addEventListener('change', function(e) {
+    if (e.target.id === 'location' || e.target.id === 'platform') syncSearchDestinations();
+});
+document.body.addEventListener('htmx:afterSwap', function() {
+    syncSearchDestinations();
     syncDefaultTags();
     syncDefaultReadingStatus();
 });
@@ -344,7 +350,6 @@ document.body.addEventListener('htmx:afterRequest', function (evt) {
     var ok = evt.detail.successful;
     if (action === 'clear-scan-input') {
         var input = el.querySelector('[name="isbn"]');
-        if (input) { input.value = ''; input.focus(); }
         // This handler is the SOLE owner of the typed-scan toast: /api/scan
         // sets no HX-Trigger on any branch, so nothing else toasts here.
         // Typed/Enter entry has no camera overlay and the result card lands in
@@ -355,14 +360,24 @@ document.body.addEventListener('htmx:afterRequest', function (evt) {
         var results = selector && document.querySelector(selector);
         var card = ok && results && results.querySelector('.scan-result');
         if (card) {
+            var submitted = evt.detail.requestConfig && evt.detail.requestConfig.parameters;
+            if (input && submitted && input.value === submitted.isbn && card.dataset.scanStatus !== 'error') {
+                input.value = '';
+                input.focus();
+            }
             var toast = scanCardToast(card);
             showToast(toast.text, toast.type);
         }
     } else if (action === 'clear-title-search' && ok) {
         var si = document.getElementById('title-search-input') || document.getElementById('game-search-input');
-        if (si) si.value = '';
         var sr = document.getElementById('title-search-results') || document.getElementById('game-search-results');
-        if (sr) sr.innerHTML = '';
+        // Validation cards also return 200. Clear only a confirmed add
+        // whose original choice still belongs to the displayed results.
+        var receipt = evt.detail.target && evt.detail.target.querySelector('.scan-result');
+        if (sr && sr.contains(el) && evt.detail.xhr.status === 200 && receipt && scanCardOutcome(receipt).ok) {
+            if (si) si.value = '';
+            sr.innerHTML = '';
+        }
     } else if (action === 'reload' && ok) {
         location.reload();
     } else if (action === 'goto-browse' && ok) {
