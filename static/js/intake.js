@@ -169,6 +169,7 @@ function intakePage() {
             // covers the window while getUserMedia is still in flight. Two
             // rapid clicks must never acquire two streams.
             if (this.viewfinder) return;
+            var attempt = this._viewfinderGeneration = (this._viewfinderGeneration || 0) + 1;
             this.viewfinder = true;
             this.error = false;
             // Framing a new photo shouldn't leave the old photo's advisory up.
@@ -181,6 +182,7 @@ function intakePage() {
             try {
                 await this.capture.start();
             } catch (err) {
+                if (attempt !== this._viewfinderGeneration) return;
                 this.viewfinder = false;
                 showToast(err && err.name === 'NotFoundError'
                     ? t('No camera found. Use Choose photo instead.')
@@ -190,14 +192,18 @@ function intakePage() {
         },
 
         async grabFrame() {
+            var attempt = this._viewfinderGeneration;
             var blob;
             try {
                 blob = await this.capture.grab();
             } catch (e) {
+                if (attempt !== this._viewfinderGeneration) return;
                 showToast(t('Could not capture a frame \u2014 try again.'), 'error');
                 return;
             }
+            if (attempt !== this._viewfinderGeneration || !this.viewfinder) return;
             await this.closeViewfinder();
+            if (this._viewfinderGeneration !== attempt + 1) return;
             this.source = 'camera';
             await this.setPhoto(new File([blob], 'capture.jpg', { type: 'image/jpeg' }));
         },
@@ -206,8 +212,9 @@ function intakePage() {
         // analyzing and reset all route through it, so no exit from the
         // viewfinder leaves a track live and the camera LED on.
         async closeViewfinder() {
-            if (this.capture) await this.capture.stop();
+            this._viewfinderGeneration = (this._viewfinderGeneration || 0) + 1;
             this.viewfinder = false;
+            if (this.capture) await this.capture.stop();
         },
 
         cancelViewfinder() {

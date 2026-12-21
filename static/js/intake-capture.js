@@ -25,6 +25,7 @@
         var video = resolveEl(opts.videoEl);
         var stream = false;
         var starting = false;
+        var generation = 0;
 
         function stopStream(s) {
             if (!s) return;
@@ -35,6 +36,8 @@
         }
 
         function stop() {
+            generation++;
+            starting = false;
             stopStream(stream);
             stream = false;
             video.srcObject = null;
@@ -44,7 +47,11 @@
         function start() {
             if (starting) return starting;
 
-            starting = stop().then(function () {
+            var stopped = stop();
+            var attempt = generation;
+            var acquired = false;
+            var pending = stopped.then(function () {
+                if (attempt !== generation) return;
                 return navigator.mediaDevices.getUserMedia({
                     audio: false,
                     video: {
@@ -54,22 +61,31 @@
                     }
                 });
             }).then(function (newStream) {
+                if (!newStream) return;
+                acquired = newStream;
+                if (attempt !== generation) {
+                    stopStream(acquired);
+                    acquired = false;
+                    return;
+                }
                 stream = newStream;
                 video.srcObject = newStream;
                 return video.play();
             }).catch(function (err) {
-                var failed = stream;
-                stream = false;
-                video.srcObject = null;
-                stopStream(failed);
+                if (stream === acquired) {
+                    stream = false;
+                    video.srcObject = null;
+                }
+                stopStream(acquired);
                 throw err;
             }).then(function () {
-                starting = false;
+                if (starting === pending) starting = false;
             }, function (err) {
-                starting = false;
+                if (starting === pending) starting = false;
                 throw err;
             });
 
+            starting = pending;
             return starting;
         }
 

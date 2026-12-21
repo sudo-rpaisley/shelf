@@ -114,10 +114,6 @@ function installBarcodeFieldScanner() {
     if (!modal || !closeButton || !html5Reader || !zxingContainer || !status || !buttons.length) return;
 
     var scanner = false;
-    var target = false;
-    var scanMode = '';
-    var supplementTargetId = '';
-    var closing = false;
 
     function showModal() {
         modal.classList.remove('hidden');
@@ -132,22 +128,20 @@ function installBarcodeFieldScanner() {
     }
 
     async function stopScanner() {
-        if (closing) return;
-        closing = true;
         var active = scanner;
         scanner = false;
+        hideModal();
         if (active) {
             try { await active.stop(); } catch (e) {}
         }
-        hideModal();
-        closing = false;
     }
 
     async function startScanner(input, mode, supplementId) {
-        await stopScanner();
-        target = input;
-        scanMode = mode || '';
-        supplementTargetId = supplementId || '';
+        stopScanner();
+        // The magazine carrier and add-on share a dialog, never a capture.
+        var target = input;
+        var scanMode = mode || '';
+        var supplementTargetId = supplementId || '';
         status.textContent = scanMode === 'periodical-supplement'
             ? 'Point the camera at the magazine barcode and include the add-on if possible.'
             : 'Point the camera at the barcode.';
@@ -158,25 +152,20 @@ function installBarcodeFieldScanner() {
             return;
         }
 
-        scanner = window.createBarcodeScanner({
+        var attempt = scanner = window.createBarcodeScanner({
             html5ElId: 'edit-barcode-camera-reader',
             videoEl: 'edit-barcode-zxing-video',
             html5Config: { fps: 10, qrbox: { width: 280, height: 100 }, aspectRatio: 1.5 },
             forceZxing: scanMode === 'periodical-supplement',
             onDecode: function (decodedText) {
-                if (!target) return;
+                if (scanner !== attempt) return;
                 if (!applyScannedBarcode(target, decodedText, scanMode, supplementTargetId)) {
                     status.textContent = 'No 2- or 5-digit add-on was detected. Try again or enter it manually.';
                     return;
                 }
-                var completedTarget = target;
-                target = false;
-                scanMode = '';
-                supplementTargetId = '';
-                stopScanner().then(function () {
-                    completedTarget.focus();
-                    completedTarget.select();
-                });
+                stopScanner();
+                target.focus();
+                target.select();
             }
         });
 
@@ -189,9 +178,11 @@ function installBarcodeFieldScanner() {
         }
 
         try {
-            await scanner.start();
+            await attempt.start();
         } catch (err) {
+            if (scanner !== attempt) return;
             scanner = false;
+            attempt.stop().catch(function () {});
             if (!window.isSecureContext) {
                 status.textContent = 'Camera access requires HTTPS.';
             } else {
@@ -213,19 +204,14 @@ function installBarcodeFieldScanner() {
         });
     });
 
-    closeButton.addEventListener('click', function () {
-        target = false;
-        stopScanner();
-    });
+    closeButton.addEventListener('click', stopScanner);
     modal.addEventListener('click', function (event) {
         if (event.target === modal) {
-            target = false;
             stopScanner();
         }
     });
     document.addEventListener('keydown', function (event) {
         if (event.key === 'Escape' && !modal.classList.contains('hidden')) {
-            target = false;
             stopScanner();
         }
     });
@@ -253,20 +239,25 @@ function isbnCamera() {
             this.cameraActive = true;
             this.accepted = false;
             this.status = t('Starting camera…');
+            var scanner = false;
             try {
-                await this.$nextTick();
                 this.scanner = window.createBarcodeScanner({
                     html5ElId: 'edit-isbn-camera-reader',
                     videoEl: 'edit-isbn-zxing-video',
                     html5Config: { fps: 10, qrbox: { width: 280, height: 100 }, aspectRatio: 1.5 },
-                    onDecode: (decodedText) => this.acceptDecoded(decodedText)
+                    onDecode: (decodedText) => { if (this.scanner === scanner) this.acceptDecoded(decodedText); }
                 });
+                scanner = this.scanner;
                 this.isZxingFallback = this.scanner.engine === 'zxing';
                 await this.$nextTick();
-                await this.scanner.start();
+                if (this.scanner !== scanner) return;
+                await scanner.start();
+                if (this.scanner !== scanner) return;
                 this.status = t('Point the camera at a 978 or 979 ISBN barcode.');
             } catch (err) {
-                if (this.scanner) await this.scanner.stop();
+                if (scanner && this.scanner !== scanner) return;
+                if (scanner) await scanner.stop();
+                if (scanner && this.scanner !== scanner) return;
                 this.scanner = false;
                 this.cameraActive = false;
                 this.isZxingFallback = false;
@@ -279,10 +270,11 @@ function isbnCamera() {
         },
 
         async stopCamera() {
-            if (this.scanner) await this.scanner.stop();
+            var scanner = this.scanner;
             this.scanner = false;
             this.cameraActive = false;
             this.isZxingFallback = false;
+            if (scanner) await scanner.stop();
         },
 
         acceptDecoded(decodedText) {
@@ -298,9 +290,11 @@ function isbnCamera() {
             input.value = digits;
             input.dispatchEvent(new Event('input', { bubbles: true }));
             input.dispatchEvent(new Event('change', { bubbles: true }));
-            this.stopCamera().then(function () {
-                input.focus();
-                input.select();
+            this.stopCamera().then(() => {
+                if (this.accepted && !this.cameraActive) {
+                    input.focus();
+                    input.select();
+                }
             });
         }
     };
@@ -340,20 +334,25 @@ function upcCamera() {
             this.cameraActive = true;
             this.accepted = false;
             this.status = t('Starting camera…');
+            var scanner = false;
             try {
-                await this.$nextTick();
                 this.scanner = window.createBarcodeScanner({
                     html5ElId: 'edit-upc-camera-reader',
                     videoEl: 'edit-upc-zxing-video',
                     html5Config: { fps: 10, qrbox: { width: 280, height: 100 }, aspectRatio: 1.5 },
-                    onDecode: (decodedText) => this.acceptDecoded(decodedText)
+                    onDecode: (decodedText) => { if (this.scanner === scanner) this.acceptDecoded(decodedText); }
                 });
+                scanner = this.scanner;
                 this.isZxingFallback = this.scanner.engine === 'zxing';
                 await this.$nextTick();
-                await this.scanner.start();
+                if (this.scanner !== scanner) return;
+                await scanner.start();
+                if (this.scanner !== scanner) return;
                 this.status = t('Point the camera at a UPC-A or EAN-13 retail barcode.');
             } catch (err) {
-                if (this.scanner) await this.scanner.stop();
+                if (scanner && this.scanner !== scanner) return;
+                if (scanner) await scanner.stop();
+                if (scanner && this.scanner !== scanner) return;
                 this.scanner = false;
                 this.cameraActive = false;
                 this.isZxingFallback = false;
@@ -366,10 +365,11 @@ function upcCamera() {
         },
 
         async stopCamera() {
-            if (this.scanner) await this.scanner.stop();
+            var scanner = this.scanner;
             this.scanner = false;
             this.cameraActive = false;
             this.isZxingFallback = false;
+            if (scanner) await scanner.stop();
         },
 
         acceptDecoded(decodedText) {
@@ -385,9 +385,11 @@ function upcCamera() {
             input.value = canonical;
             input.dispatchEvent(new Event('input', { bubbles: true }));
             input.dispatchEvent(new Event('change', { bubbles: true }));
-            this.stopCamera().then(function () {
-                input.focus();
-                input.select();
+            this.stopCamera().then(() => {
+                if (this.accepted && !this.cameraActive) {
+                    input.focus();
+                    input.select();
+                }
             });
         }
     };

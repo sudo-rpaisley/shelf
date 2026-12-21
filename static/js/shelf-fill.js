@@ -51,10 +51,12 @@ function shelfFillPage() {
         },
 
         async startCamera() {
+            if (this.cameraActive) return;
             if (!this.location) {
                 showToast(t('Choose a shelf location first'), 'error');
                 return;
             }
+            var scanner = false;
             try {
                 this.cameraActive = true;
                 this.scanPaused = false;
@@ -63,35 +65,49 @@ function shelfFillPage() {
                     html5ElId: 'shelf-fill-camera-reader',
                     videoEl: 'shelf-fill-zxing-video',
                     html5Config: {fps: 10, qrbox: {width: 280, height: 100}, aspectRatio: 1.5},
-                    onDecode: (decodedText) => this.onScan(decodedText)
+                    onDecode: (decodedText) => { if (this.scanner === scanner) this.onScan(decodedText); }
                 });
+                scanner = this.scanner;
                 this.isZxingFallback = this.scanner.engine === 'zxing';
                 await this.$nextTick();
-                await this.scanner.start();
+                if (this.scanner !== scanner) return;
+                await scanner.start();
             } catch (err) {
-                this.scanner = false;
-                this.cameraActive = false;
-                showToast(t('Camera access failed. Check browser permissions and HTTPS.'), 'error');
+                this.cameraFailed(scanner);
             }
         },
 
+        cameraFailed(scanner) {
+            if (this.scanner !== scanner) return;
+            this.stopCamera();
+            showToast(t('Camera access failed. Check browser permissions and HTTPS.'), 'error');
+        },
+
         async stopCamera() {
-            if (this.scanner) {
-                await this.scanner.stop();
-                this.scanner = false;
+            var scanner = this.scanner;
+            if (this._pendingCameraShelf) {
+                this._shelfFlow.changed();
+                this._pendingCameraShelf = false;
             }
+            this.scanner = false;
             this.cameraActive = false;
             this.scanPaused = false;
             this.scanLoading = false;
             this.scanResult = false;
+            if (scanner) await scanner.stop();
         },
 
         async resumeScanning() {
-            if (this.scanLoading) return;
+            if (this.scanLoading || !this.scanner) return;
+            var scanner = this.scanner;
             this.scanResult = false;
-            this.scanLoading = false;
+            this.scanLoading = true;
             this.lastScanned = '';
-            try { if (this.scanner) await this.scanner.resume(); } catch (err) {}
+            try {
+                if (await scanner.resume() === false) return this.cameraFailed(scanner);
+            } catch (err) { return this.cameraFailed(scanner); }
+            if (this.scanner !== scanner) return;
+            this.scanLoading = false;
             this.scanPaused = false;
         },
 
@@ -112,11 +128,14 @@ function shelfFillPage() {
             this.scanPaused = true;
             this.scanLoading = true;
             this.scanResult = false;
-            try { if (this.scanner) await this.scanner.pause(); } catch (err) {}
+            var scanner = this.scanner;
+            this._pendingCameraShelf = true;
+            try { if (scanner) await scanner.pause(); } catch (err) {}
 
             try {
+                if (this.scanner !== scanner) return;
                 var card = await this._shelfFlow.scan(context, formData);
-                if (!this._shelfFlow.current(context)) return;
+                if (this.scanner !== scanner || !this._shelfFlow.current(context)) return;
                 var outcome = scanCardOutcome(card);
                 this.scanResult = {
                     ok: outcome && outcome.ok,
@@ -127,9 +146,12 @@ function shelfFillPage() {
                     code: code
                 };
             } catch (err) {
-                this.scanResult = {title: t('Scan failed'), label: t('error'), code: code};
+                if (this.scanner === scanner) this.scanResult = {title: t('Scan failed'), label: t('error'), code: code};
             } finally {
-                this.scanLoading = false;
+                if (this.scanner === scanner) {
+                    this._pendingCameraShelf = false;
+                    this.scanLoading = false;
+                }
                 this._shelfFlow.finish();
             }
         }
