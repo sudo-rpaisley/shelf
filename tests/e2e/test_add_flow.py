@@ -414,13 +414,26 @@ def test_wishlist_music_stays_in_the_manual_wishlist_flow(authed_page, live_serv
 def test_scan_platform_change_rejects_late_results_and_allows_the_same_title(authed_page, live_server):
     page = authed_page
     held = []
-    page.route('**/api/title-search*', lambda r: held.append(r))
+
+    def respond(route):
+        # A request event can precede its route callback. Only the first
+        # response needs delaying; serve both retries as they arrive.
+        held.append(route)
+        params = parse_qs(urlsplit(route.request.url).query)
+        if params.get('platform') == ['ps5']:
+            page.evaluate("document.body.dataset.heldSearch = 'yes'")
+            return
+        title = 'PC choice' if params.get('platform') == ['pc'] else 'All platforms'
+        route.fulfill(content_type='text/html', body=_results('video_game', title=title))
+
+    page.route('**/api/title-search*', respond)
     page.goto(live_server['url'] + '/scan?mode=add')
     page.select_option('#media-type', 'video_game')
     page.select_option('#platform', 'ps5')
     query = page.locator('#title-search-input')
     with page.expect_request('**/api/title-search*'):
         query.press_sequentially('Same title')
+    expect(page.locator('body')).to_have_attribute('data-held-search', 'yes')
     page.select_option('#platform', 'pc')
     page.evaluate('''document.querySelector('#title-search-input').addEventListener(
         'htmx:afterRequest', () => { document.body.dataset.finishedSearch = 'yes'; }, {once: true})''')
@@ -430,17 +443,16 @@ def test_scan_platform_change_rejects_late_results_and_allows_the_same_title(aut
     with page.expect_request('**/api/title-search*') as pc:
         query.press('Enter')
     assert parse_qs(urlsplit(pc.value.url).query)['platform'] == ['pc']
-    held[1].fulfill(content_type='text/html', body=_results('video_game', title='PC choice'))
     expect(page.locator('#title-search-results')).to_contain_text('PC choice')
     page.select_option('#platform', '')
     expect(page.locator('#title-search-results')).to_be_empty()
     with page.expect_request('**/api/title-search*') as any_platform:
         page.locator('#scan-title-submit').click()
     assert 'platform' not in parse_qs(urlsplit(any_platform.value.url).query)
-    held[2].fulfill(content_type='text/html', body=_results('video_game', title='All platforms'))
     expect(page.locator('#title-search-results')).to_contain_text('All platforms')
     expect(query).to_have_value('Same title')
     assert len(held) == 3
+    assert all(parse_qs(urlsplit(r.request.url).query)['q'] == ['Same title'] for r in held)
 
 
 @pytest.mark.parametrize('origin', ['review', 'miss'])
