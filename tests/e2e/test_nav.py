@@ -17,8 +17,8 @@ pytestmark = pytest.mark.e2e
 
 # Mirrors app.nav.HIDEABLE_KEYS — kept literal here so a change to that set
 # is a visible diff in this test rather than a silent behavior change.
-HIDEABLE_KEYS = ("scan", "intake", "store", "series", "discover", "stats", "logs")
-ALL_NAV_KEYS = ("browse", "scan", "intake", "store", "series", "discover", "stats", "settings", "logs")
+HIDEABLE_KEYS = ("add", "scan", "intake", "store", "series", "discover", "stats", "logs")
+ALL_NAV_KEYS = ("browse", "add", "scan", "intake", "store", "series", "discover", "stats", "settings", "logs")
 
 
 def _csrf_headers(page):

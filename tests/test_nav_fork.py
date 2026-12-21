@@ -39,7 +39,7 @@ VIEWER = {"id": 3, "username": "viewer", "role": "viewer"}
 
 def test_registry_covers_all_destinations():
     assert [t["key"] for t in NAV_TABS] == [
-        "home", "browse", "my_list", "collections", "series", "discover", "scan", "intake",
+        "home", "browse", "my_list", "collections", "series", "discover", "add", "scan", "intake",
         "shelf-fill", "locations", "music", "periodicals", "store", "stats", "settings", "logs",
         "trash", "labels", "audits", "duplicates",
     ]

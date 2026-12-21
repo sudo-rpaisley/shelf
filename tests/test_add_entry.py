@@ -15,6 +15,9 @@ def test_browse_shortcut_and_page_follow_catalogue_access(request, role):
     client = request.getfixturevalue(role + '_client')
     browse = _Markup(client.get('/browse').text).root
     links = browse.find_all('a', **{'data-testid': 'browse-add'})
+    for attr in ('data-nav-tab', 'data-nav-menu-tab'):
+        entries = browse.find_all('a', **{attr: 'add'})
+        assert [link.attrs['href'] for link in entries] == ([] if role == 'viewer' else ['/add'])
     if role == 'viewer':
         assert not links
         refused = client.get('/add', follow_redirects=False)
