@@ -383,6 +383,41 @@ def test_previous_receipt_only_clears_its_own_file_after_review(authed_page, liv
     assert len(held) == 1
 
 
+def test_save_finishes_between_changing_format_and_reviewing_next_result(authed_page, live_server):
+    page = authed_page
+    held = []
+    page.route('**/api/items/manual', lambda route: held.append(route))
+    page.route('**/api/title-search*', lambda r: r.fulfill(
+        content_type='text/html', body=_results('dvd', title='Film adaptation')))
+    page.goto(live_server['url'] + '/add')
+    form = page.locator(MANUAL)
+    title = form.locator('[name=title]')
+    cover = form.locator('[name=cover]')
+    title.fill('Original novel')
+    cover.set_input_files(FILE)
+    with page.expect_request('**/api/items/manual'):
+        form.locator('button[type=submit]').click()
+    page.select_option('#manual-media-type', 'dvd')
+    query = page.locator('#title-search-input')
+    query.fill('Adaptation')
+    query.press('Enter')
+    review = page.locator('[data-review-add]')
+    expect(review).to_be_visible()
+    assert cover.evaluate('el => el.files[0].name') == FILE['name']
+    held[0].fulfill(content_type='text/html', body=(
+        '<div class="scan-result" data-scan-status="added" data-scan-item-id="88804">Original novel</div>'
+    ))
+    expect(page.locator('[data-scan-item-id="88804"]')).to_have_text('Original novel')
+    expect(cover).to_have_value('')
+    expect(query).to_have_value('Adaptation')
+    expect(page.locator('#manual-media-type')).to_have_value('dvd')
+    page.once('dialog', lambda dialog: dialog.accept())
+    review.click()
+    expect(title).to_have_value('Film adaptation')
+    assert cover.evaluate('el => el.files.length') == 0
+    assert len(held) == 1
+
+
 def test_wishlist_music_stays_in_the_manual_wishlist_flow(authed_page, live_server):
     page = authed_page
     page.goto(live_server['url'] + '/add?mode=wishlist')

@@ -84,7 +84,6 @@
         save.edit = event => {
             // Typing a new search doesn't edit the draft. Choosing a result does.
             if (search && search.contains(event.target)) return;
-            if (event.type === 'shelf:reviewed') save.replaced = true;
             save.edited = true;
         };
         for (const event of edits) host.addEventListener(event, save.edit);
@@ -127,7 +126,9 @@
                 save.form.reset();
                 if (fields.media_type) fields.media_type.value = format;
                 if (fields.platform) fields.platform.value = game;
-            } else if (save.replaced && save.cover && fields.cover.files[0] === save.cover) {
+            } else if (save.cover && fields.cover.files[0] === save.cover) {
+                // The submitted file belongs to the saved item, even if
+                // the next format was chosen before the next result.
                 fields.cover.value = '';
             }
         }
