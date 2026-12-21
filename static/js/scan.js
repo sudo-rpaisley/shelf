@@ -129,6 +129,7 @@ function scanPage() {
         },
 
         setMode(m) {
+            if (m !== this.mode && this.cameraActive && this.scanPaused) this.stopCamera();
             this.mode = m;
             if (this._shelfFlow) this._shelfFlow.changed();
             localStorage.setItem('shelf_scan_mode', m);
@@ -443,6 +444,8 @@ function scanPage() {
         },
 
         async startCamera() {
+            if (this.cameraActive) return;
+            var scanner = false;
             try {
                 this.cameraActive = true;
                 this.scanPaused = false;
@@ -452,8 +455,9 @@ function scanPage() {
                     html5ElId: 'camera-reader',
                     videoEl: 'zxing-video',
                     html5Config: { fps: 10, qrbox: { width: 280, height: 100 }, aspectRatio: 1.5 },
-                    onDecode: (decodedText) => this.onScan(decodedText)
+                    onDecode: (decodedText) => { if (this.scanner === scanner) this.onScan(decodedText); }
                 });
+                scanner = this.scanner;
                 this.isZxingFallback = this.scanner.engine === 'zxing';
                 this.scanLoading = this.isZxingFallback;
 
@@ -461,38 +465,52 @@ function scanPage() {
                 // grabs its target element.
                 await this.$nextTick();
 
-                await this.scanner.start();
-                this.scanLoading = false;
+                if (this.scanner !== scanner) return;
+                await scanner.start();
+                if (this.scanner !== scanner) return;
+                if (!this.scanPaused) this.scanLoading = false;
             } catch (err) {
-                this.scanner = false;
-                this.cameraActive = false;
-                this.scanLoading = false;
-                if (!window.isSecureContext) {
-                    showToast(t('Camera requires HTTPS. Open Shelf through an HTTPS reverse proxy, or leave SHELF_TLS on.'), 'error');
-                } else {
-                    showToast(t('Camera access denied. Check browser permissions for this site.'), 'error');
-                }
+                this.cameraFailed(scanner);
+            }
+        },
+
+        cameraFailed(scanner) {
+            if (this.scanner !== scanner) return;
+            this.stopCamera();
+            if (!window.isSecureContext) {
+                showToast(t('Camera requires HTTPS. Open Shelf through an HTTPS reverse proxy, or leave SHELF_TLS on.'), 'error');
+            } else {
+                showToast(t('Camera access denied. Check browser permissions for this site.'), 'error');
             }
         },
 
         async stopCamera() {
-            if (this.scanner) {
-                await this.scanner.stop();
-                this.scanner = false;
+            var scanner = this.scanner;
+            // A Shelf Fill write may already have committed. Keep its receipt
+            // and explicit retry, but invalidate any follow-up placement.
+            if (this._pendingCameraShelf) {
+                this._shelfFlow.changed();
+                this._pendingCameraShelf = false;
             }
+            this.scanner = false;
             this.cameraActive = false;
+            this.scanLoading = false;
             this.scanPaused = false;
             this.scanResult = false;
+            if (scanner) await scanner.stop();
         },
 
         async resumeScanning() {
-            if (this.scanLoading) return;
+            if (this.scanLoading || !this.scanner) return;
+            var scanner = this.scanner;
             this.scanResult = false;
-            this.scanLoading = false;
+            this.scanLoading = true;
             this.lastScanned = '';
             try {
-                if (this.scanner) await this.scanner.resume();
-            } catch (err) {}
+                if (await scanner.resume() === false) return this.cameraFailed(scanner);
+            } catch (err) { return this.cameraFailed(scanner); }
+            if (this.scanner !== scanner) return;
+            this.scanLoading = false;
             this.scanPaused = false;
         },
 
@@ -531,11 +549,17 @@ function scanPage() {
             this.lastScanTime = now;
 
             // Pause scanner immediately
+            var scanner = this.scanner;
+            this._pendingCameraShelf = !!shelfContext;
             this.scanPaused = true;
             this.scanLoading = true;
             this.scanResult = false;
-            if (this.scanner) {
-                try { await this.scanner.pause(); } catch(e) {}
+            if (scanner) {
+                try { await scanner.pause(); } catch(e) {}
+                if (this.scanner !== scanner) {
+                    if (shelfContext) this._shelfFlow.finish();
+                    return;
+                }
             }
 
             // Beep
@@ -552,13 +576,30 @@ function scanPage() {
             } catch(e) {}
 
             // Submit scan via fetch so we can capture the result
+            var card, failure;
             try {
-                var card;
                 if (shelfContext) card = await this._shelfFlow.scan(shelfContext, formData);
                 else {
                     var resp = await fetch('/api/scan', { method: 'POST', headers: { 'X-CSRF-Token': window.csrfToken() }, body: formData });
                     if (!resp.ok) throw new Error('HTTP ' + resp.status);
+                    if (resp.redirected) throw new Error('Unexpected scan redirect');
                     var html = await resp.text();
+                }
+            } catch (err) {
+                failure = err;
+            }
+            // The old POST can complete after Stop and a new start. Only its
+            // own attempt can publish the response or clear the loading flag.
+            if (this.scanner !== scanner) {
+                if (shelfContext) this._shelfFlow.finish();
+                return;
+            }
+            // Closing the camera to present a legacy choice is not a reader
+            // cancelling the request. Its original shelf remains actionable.
+            this._pendingCameraShelf = false;
+            try {
+                if (failure) throw failure;
+                if (!shelfContext) {
                     var results = document.getElementById('scan-results');
                     results.insertAdjacentHTML('afterbegin', html);
                     card = results.firstElementChild;
@@ -573,14 +614,7 @@ function scanPage() {
                 // a second unresolved choice and swap the card out from
                 // under the user.
                 if (outcome && (outcome.status === 'legacy_ambiguous' || outcome.status === 'legacy_incomplete')) {
-                    if (this.scanner) {
-                        try { await this.scanner.stop(); } catch (e) {}
-                        this.scanner = false;
-                    }
-                    this.cameraActive = false;
-                    this.scanPaused = false;
-                    this.scanLoading = false;
-                    this.scanResult = false;
+                    this.stopCamera();
                     showToast(outcome.status === 'legacy_ambiguous' ? t('Choose the matching book below') : t('Type the five digits below'), 'warning');
                     return;
                 }

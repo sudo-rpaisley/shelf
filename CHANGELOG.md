@@ -46,6 +46,9 @@ release attestation validates this candidate.
 
 ### Fixed
 
+- **Stop Camera** releases the current preview even while playback is starting.
+  Restart straight away without a delayed permission or scan result interrupting
+  the new session.
 - Retry a failed Browse search or page load without losing the current
   selection. Late replies no longer replace a newer search or selection.
 - **Delete Selected** stops at the first failed move to Trash. Confirmed

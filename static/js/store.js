@@ -610,12 +610,12 @@
         var readerEl = $('reader');
         var zxingEl = $('store-zxing-container');
         if (scanner) {
-            scanner.stop().catch(function () {}).then(function () {
-                scanner = null;
-                readerEl.classList.add('hidden');
-                zxingEl.classList.add('hidden');
-                btn.textContent = t('Scan with Camera');
-            });
+            var stopped = scanner;
+            scanner = null;
+            readerEl.classList.add('hidden');
+            zxingEl.classList.add('hidden');
+            btn.textContent = t('Scan with Camera');
+            stopped.stop().catch(function () {});
             return;
         }
         scanner = window.createBarcodeScanner({
@@ -623,6 +623,7 @@
             videoEl: 'store-zxing-video',
             html5Config: { fps: 10, qrbox: { width: 240, height: 140 } },
             onDecode: function (decoded) {
+                if (scanner !== attempt) return;
                 var now = Date.now();
                 if (decoded === lastScan.code && now - lastScan.at < 3000) return;
                 lastScan = { code: decoded, at: now };
@@ -644,14 +645,17 @@
                 });
             }
         });
+        var attempt = scanner;
         var activeEl = scanner.engine === 'zxing' ? zxingEl : readerEl;
         activeEl.classList.remove('hidden');
         btn.textContent = t('Stop Camera');
-        scanner.start().catch(function () {
+        attempt.start().catch(function () {
+            if (scanner !== attempt) return;
+            scanner = null;
+            attempt.stop().catch(function () {});
             readerEl.classList.add('hidden');
             zxingEl.classList.add('hidden');
             btn.textContent = t('Scan with Camera');
-            scanner = null;
             var note = $('verdict-note');
             var card = $('verdict');
             card.classList.remove('hidden');
