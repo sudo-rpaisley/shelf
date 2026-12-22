@@ -220,3 +220,54 @@ def test_same_title_is_not_an_identity_and_a_different_format_stays_separate(db,
         assert submit(editor_client, media_type=kind, isbn=code).context['status'] == 'added'
     assert db.execute('SELECT count(*) FROM items').fetchone()[0] == 4
     assert db.execute('SELECT count(*) FROM items WHERE upc=?', (EAN,)).fetchone()[0] == 2
+
+
+@pytest.mark.parametrize('spelling', ['isbn10', 'kids_book', 'upc12', 'misfiled'])
+@pytest.mark.parametrize('scenario', ['live', 'trash', 'hidden', 'conflict', 'trashed twin'])
+def test_older_spellings_cannot_create_or_promote_a_second_holder(
+        db, editor_client, monkeypatch, spelling, scenario):
+    download = AsyncMock(side_effect=AssertionError('No lookup on an existing barcode'))
+    monkeypatch.setattr(covers, 'download_cover', download)
+    book = spelling in ('isbn10', 'kids_book')
+    kind = 'book' if book else 'dvd'
+    short, canonical = ('0441172717', '9780441172719') if book else (UPC, EAN)
+    fields = {'isbn': None, 'upc': None}
+    fields['upc' if spelling == 'upc12' else 'isbn'] = short
+    library = libraries.create_library(db, 'Elsewhere')['id'] if scenario == 'hidden' else 1
+    item = _insert_item(db, title='Historical title', media_type='kids_book' if spelling == 'kids_book' else kind,
+                        _library_id=library, cover_path='covers/historical.jpg', **fields)
+    if scenario in ('trash', 'trashed twin'):
+        item_write.trash_item(db, item)
+    if scenario in ('conflict', 'trashed twin'):
+        _insert_item(db, title='Another holder', media_type=kind, owned=0, wishlisted=True,
+                     isbn=canonical if book else None, upc=None if book else canonical)
+    db.commit()
+    before = snapshot(db)
+    for code in (canonical, short):
+        result = submit(editor_client, media_type=kind, isbn=code)
+        assert 'data-add-match=' not in result.text
+        if scenario == 'live':
+            assert result.context['status'] == 'duplicate' and result.context['item_id'] == item
+            assert 'Historical title' in result.text
+        else:
+            assert result.context['status'] == 'error' and 'This identifier is unavailable' in result.text
+            assert 'Historical title' not in result.text and 'Another holder' not in result.text
+            assert ('Restore it from Trash' in result.text) == (scenario == 'trash')
+    after = snapshot(db)
+    if scenario == 'live':
+        assert len(after.pop('scan_log')) == 2 and not before.pop('scan_log')
+    assert before == after
+    download.assert_not_called()
+
+
+def test_a_second_spelling_arriving_during_review_prevents_promotion(db, editor_client):
+    item = _insert_item(db, title='Stored DVD', isbn=None, upc=UPC, media_type='dvd', owned=0, wishlisted=True)
+    db.commit()
+    draft = {'isbn': EAN, 'media_type': 'dvd'}
+    choice = prompt(submit(editor_client, **draft))
+    _insert_item(db, title='Later DVD', isbn=None, upc=EAN, media_type='dvd', owned=0, wishlisted=True)
+    db.commit()
+    before = snapshot(db)
+    assert submit(editor_client, choice, **draft).context['status'] == 'error'
+    assert lists.is_member(db, lists.WISHLIST, item)
+    assert snapshot(db) == before

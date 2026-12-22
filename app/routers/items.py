@@ -700,12 +700,14 @@ async def manual_add(request: Request, _=Depends(require_catalogue_role("editor"
         # one write lock, taken before the guard reads (G18).
         db.execute("BEGIN IMMEDIATE")
         try:
-            existing = _find_duplicate_item(db, isbn13, upc_code, media_type)
-            match = manual_matches.check(db, form, review_key, existing, isbn13, upc_code, media_type, mode)
-            if match:
-                db.rollback()
-                return templates.TemplateResponse(request, 'fragments/add_match.html', match,
-                                                  headers={'Cache-Control': 'no-store'})
+            if review_key:
+                existing, match = manual_matches.check(db, form, review_key, isbn13, upc_code, media_type, mode)
+                if match:
+                    db.rollback()
+                    return templates.TemplateResponse(request, 'fragments/add_match.html', match,
+                                                      headers={'Cache-Control': 'no-store'})
+            else:
+                existing = _find_duplicate_item(db, isbn13, upc_code, media_type)
             if not existing:
                 with tags_svc.default_tags(form.get("tags") or ""), item_write.default_reading_status(form.get("reading_status") or ""):
                     item_id = item_barcode_edit.restore_legacy_book(db, isbn13, media_type, mode, form.get("reading_status") or "")

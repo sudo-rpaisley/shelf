@@ -10,8 +10,7 @@ import json
 import time
 
 from app import auth, i18n
-from app.routers import item_barcode_edit
-from app.services import covers, item_write, libraries, lists
+from app.services import covers, isbn as isbn_svc, item_write, libraries, lists
 from app.services.catalogue_security import require_item_role
 
 
@@ -34,44 +33,70 @@ async def draft_key(request, form):
     return hmac.digest(auth.get_secret_key().encode(), data, 'sha256')
 
 
-def _target(db, existing, isbn, upc, media_type):
-    """Use the same canonical and legacy slots as the duplicate and restore paths."""
-    slots = {'isbn': isbn, 'upc': upc, 'media_type': media_type}
-    item_write._refuse_hidden_collisions(db, slots)
-    hit = item_write._trashed_twin(db, slots)
-    if upc:
-        # A pre-#20 retail code can still occupy the ISBN column. Do not
-        # choose between two holders or insert past a deleted legacy row.
-        old = {'isbn': upc, 'media_type': media_type}
-        item_write._refuse_hidden_collisions(db, old)
-        legacy = item_barcode_edit.find_duplicate_item(db, upc, None, media_type)
-        if item_write._trashed_twin(db, old) or (legacy and (hit or legacy != existing)):
-            raise item_write.IdentifierUnavailable('This identifier is unavailable')
-    if existing:
-        return existing['id']
-    if hit:
-        return hit[0]['id']
-    alias = item_barcode_edit._legacy_isbn_row(db, isbn, media_type)
-    return alias['id'] if alias else None
+def _slots(isbn, upc):
+    """Stored spellings, including those left behind by migrations 20 and 21."""
+    if isbn:
+        yield 'isbn', isbn
+        short = isbn_svc.isbn13_to_isbn10(isbn)
+        if short:
+            yield 'isbn', short
+            if short.endswith('X'):
+                yield 'isbn', short.lower()
+    elif upc:
+        codes = (upc, upc[1:]) if len(upc) == 13 and upc.startswith('0') else (upc,)
+        for code in codes:
+            yield 'upc', code
+            yield 'isbn', code  # Retail barcodes used to be filed here.
+
+
+def _target(db, isbn, upc, media_type):
+    """Find every holder before choosing. Two spellings on one item are fine."""
+    kinds = ('book', 'kids_book') if media_type == 'book' else (media_type,)
+    live = {}
+    deleted = set()
+    restorable = set()
+    for field, code in _slots(isbn, upc):
+        for kind in kinds:
+            slot = {field: code, 'media_type': kind}
+            item_write._refuse_hidden_collisions(db, slot)
+            hit = item_write._trashed_twin(db, slot)
+            if hit:
+                item_id = hit[0]['id']
+                deleted.add(item_id)
+                # Only the native insert and legacy book funnels can restore
+                # here. Never fall through to an insert for a historical slot.
+                if ((field == 'isbn' and code == isbn) or
+                        (field == 'upc' and code == upc and kind == media_type)):
+                    restorable.add(item_id)
+                continue
+            sql = ('SELECT id, title FROM items_live WHERE isbn = ? AND media_type = ?' if field == 'isbn'
+                   else 'SELECT id, title FROM items_live WHERE upc = ? AND media_type = ?')
+            row = db.execute(sql, (code, kind)).fetchone()
+            if row:
+                live[row['id']] = dict(row)
+    if len(live) + len(deleted) > 1:
+        raise item_write.IdentifierUnavailable('This identifier is unavailable')
+    if deleted - restorable:
+        raise item_write.IdentifierUnavailable('This identifier is unavailable. ' + i18n.gettext('Restore it from Trash'))
+    return next(iter(live.values()), None), next(iter(deleted), None)
 
 
 def _stale():
     return item_write.ItemValueError(i18n.gettext('This match has changed or expired. Check your draft and save again.'))
 
 
-def check(db, form, key, existing, isbn, upc, media_type, mode):
-    """Return a question for the first submit, or validate a deliberate choice."""
-    if key is None:
-        return None
+def check(db, form, key, isbn, upc, media_type, mode):
+    """Return the live duplicate and any question still requiring a decision."""
     if mode not in ('add', 'wishlist'):
         raise _stale()
     choice = form.get('add_review')
-    item_id = _target(db, existing, isbn, upc, media_type) if isbn or upc else None
+    existing, deleted_id = _target(db, isbn, upc, media_type)
+    item_id = existing['id'] if existing else deleted_id
     wished = item_id and lists.is_member(db, lists.WISHLIST, item_id)
     if not item_id or (existing and (mode == 'wishlist' or not wished)):
         if choice != 'check':  # A stale decision must not turn into an insert or duplicate.
             raise _stale()
-        return None
+        return existing, None
 
     row = require_item_role(db, item_id, 'editor', include_deleted=True)
     restoring = row['deleted_at'] is not None
@@ -84,15 +109,15 @@ def check(db, form, key, existing, isbn, upc, media_type, mode):
 
     if choice == 'check':
         expiry = now + 600
-        return {'choice': f'{expiry}.{signature(expiry)}', 'title': row['title'],
-                'restoring': restoring, 'to_owned': bool(row['owned']) or mode != 'wishlist',
-                'upload': bool(getattr(form.get('cover'), 'size', 0))}
+        return existing, {'choice': f'{expiry}.{signature(expiry)}', 'title': row['title'],
+                          'restoring': restoring, 'to_owned': bool(row['owned']) or mode != 'wishlist',
+                          'upload': bool(getattr(form.get('cover'), 'size', 0))}
     if not isinstance(choice, str) or not choice.isascii() or len(choice) > 80:
         raise _stale()
     expiry, _, supplied = choice.partition('.')
     if not expiry.isdigit() or int(expiry) <= now or not hmac.compare_digest(signature(int(expiry)), supplied):
         raise _stale()
-    return None
+    return existing, None
 
 
 def receipt(db, item_id):
