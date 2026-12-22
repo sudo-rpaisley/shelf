@@ -45,7 +45,10 @@ def html_page(*chunks, **headers):
 
 
 def product(**data):
-    return ('<script type="application/ld+json">' + json.dumps(data) + '</script>').encode()
+    # Encode for an HTML script element. The JSON decoder still yields the
+    # literal field contents for projection and plain-text validation.
+    payload = json.dumps(data).replace('<', r'\u003c')
+    return ('<script type="application/ld+json">' + payload + '</script>').encode()
 
 
 @pytest.fixture(autouse=True)
@@ -312,6 +315,15 @@ def test_music_preview_shop_drops_urls_markup_and_invalid_text(editor_client, lo
                                            'brand': field, 'track': [{'name': field}], 'sku': field})))
     result = read(editor_client, SHOP)
     assert 'private' not in result and result.count('data-copy-field=') == 1 and 'Album' in result
+
+
+def test_music_preview_literal_script_end_truncates_document(editor_client, local):
+    field = '<script>private()</script>'
+    data = {'@type': 'MusicAlbum', 'name': 'Album', 'byArtist': field,
+            'brand': field, 'track': [{'name': field}], 'sku': field}
+    local.replies.append(html_page(('<script type="application/ld+json">' + json.dumps(data) + '</script>').encode()))
+    result = read(editor_client, SHOP)
+    assert 'No music details found' in result and 'private' not in result and 'data-copy-field' not in result
 
 
 @pytest.mark.parametrize('case', ['unsupported', 'incomplete', 'challenge', 'no_product'])
