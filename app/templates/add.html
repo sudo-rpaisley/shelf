@@ -27,7 +27,7 @@
                 <select id="manual-media-type" name="media_type" x-model="mediaType"
                         class="block mt-1 w-full bg-shelf-bg border border-shelf-border rounded-lg px-3 py-2">
                     {% for key, label in media_types.items() %}
-                    <option value="{{ key }}"{% if key in searchable_types %} data-searchable{% endif %}>{{ _(label) }}</option>
+                    <option value="{{ key }}"{% if key in searchable_types %} data-searchable{% elif key in music_types %} data-music{% endif %}>{{ _(label) }}</option>
                     {% endfor %}
                 </select>
             </label>
@@ -50,6 +50,36 @@
             </div>
         </form>
         <div id="title-search-results" data-failure="{{ _('Could not load results.') }}" aria-live="polite"></div>
+        {% if feature_on('music') %}
+        <div id="add-music-preview" hidden>
+            <form method="post" action="{{ mount }}/api/music/preview" class="space-y-3 text-sm" autocomplete="off">
+                <label class="block">{{ _('Search') }}
+                    <select name="source" class="block w-full bg-shelf-bg border border-shelf-border rounded-lg px-3 py-2">
+                        <option value="musicbrainz">MusicBrainz</option>
+                        <option value="discogs">Discogs</option>
+                        <option value="link">{{ _('Exact release or shop link') }}</option>
+                    </select>
+                </label>
+                <div class="grid sm:grid-cols-2 gap-3" data-title-fields>
+                    <label class="min-w-0">{{ _('Title') }}
+                        <input name="query" required maxlength="200" class="block w-full bg-shelf-bg border border-shelf-border rounded-lg px-3 py-2">
+                    </label>
+                    <label class="min-w-0">{{ _('Artist') }}
+                        <input name="artist" maxlength="200" class="block w-full bg-shelf-bg border border-shelf-border rounded-lg px-3 py-2">
+                    </label>
+                </div>
+                <label hidden data-link-field>{{ _('Exact release or shop link') }}
+                    <input name="link" type="url" required disabled maxlength="2048" placeholder="https://" class="block w-full bg-shelf-bg border border-shelf-border rounded-lg px-3 py-2">
+                </label>
+                <div class="flex gap-2">
+                    <button type="submit" class="px-3 py-2 bg-shelf-hover rounded-lg">{{ _('Preview music') }}</button>
+                    <button type="button" data-cancel-preview hidden class="px-3 py-2 underline">{{ _('Cancel') }}</button>
+                </div>
+            </form>
+            <div data-music-list aria-live="polite"></div>
+            <div data-music-details aria-live="polite"></div>
+        </div>
+        {% endif %}
     </section>
     <section class="bg-shelf-card rounded-xl border border-shelf-border p-4 space-y-3">
         <h2 class="text-lg font-semibold">{{ _('Review before adding') }}</h2>

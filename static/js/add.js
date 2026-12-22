@@ -109,7 +109,7 @@
         save.edit = event => {
             save.changed = true;
             // Typing a new search doesn't edit the draft. Choosing a result does.
-            if (search && search.contains(event.target)) return;
+            if (search && (search.contains(event.target) || event.target.closest('#add-music-preview'))) return;
             save.edited = true;
         };
         for (const event of edits) host.addEventListener(event, save.edit);
@@ -200,15 +200,103 @@
     });
     const status = document.getElementById('default-reading-status');
     const labels = JSON.parse(entry.dataset.statusLabels);
+    const music = document.getElementById('add-music-preview');
     function formatChanged() {
         invalidate();
         search.hidden = !type.selectedOptions[0]?.hasAttribute('data-searchable');
+        if (music) music.hidden = !type.selectedOptions[0]?.hasAttribute('data-music');
         status.disabled = !labels[type.value];
         (labels[type.value] || labels.auto).forEach((text, i) => { status.options[i + 1].textContent = text; });
     }
     document.addEventListener('alpine:initialized', formatChanged);
     type.addEventListener('change', formatChanged);
     entry.addEventListener('shelf:copied', () => Alpine.nextTick(formatChanged));
+
+    if (music) {
+        const form = music.querySelector('form');
+        const fields = form.elements;
+        const cancel = music.querySelector('[data-cancel-preview]');
+        const list = music.querySelector('[data-music-list]');
+        const details = music.querySelector('[data-music-details]');
+        let active;
+        function discard(keepList = false) {
+            active?.abort();
+            active = null;
+            if (!keepList) list.replaceChildren();
+            details.replaceChildren();
+            music.removeAttribute('aria-busy');
+            cancel.hidden = !keepList;
+        }
+        function sourceChanged() {
+            const link = fields.source.value === 'link';
+            fields.query.disabled = fields.artist.disabled = link;
+            fields.link.disabled = !link;
+            music.querySelector('[data-title-fields]').hidden = link;
+            music.querySelector('[data-link-field]').hidden = !link;
+            discard();
+        }
+        sourceChanged();
+        fields.source.addEventListener('change', sourceChanged);
+        form.addEventListener('input', () => discard());
+        for (const control of [type, mode, document.getElementById('add-library')]) {
+            control.addEventListener('change', () => discard());
+        }
+        for (const event of ['shelf:reviewed', 'shelf:copied']) entry.addEventListener(event, () => discard());
+        window.addEventListener('pagehide', () => discard());
+        cancel.addEventListener('click', () => {
+            discard();
+            (fields.link.disabled ? fields.query : fields.link).focus();
+        });
+        async function preview(release) {
+            if (music.hidden) return;
+            const origin = document.activeElement;
+            discard(!!release);
+            const controller = active = new AbortController();
+            const source = release ? 'link' : fields.source.value;
+            const target = source === 'link' ? details : list;
+            const body = new URLSearchParams({source, media_type: type.value,
+                query: release || (source === 'link' ? fields.link.value : fields.query.value),
+                artist: source === 'link' ? '' : fields.artist.value});
+            cancel.hidden = false;
+            music.setAttribute('aria-busy', 'true');
+            try {
+                const response = await fetch(form.action, {method: 'POST', body, redirect: 'error',
+                    headers: {'X-CSRF-Token': window.csrfToken()}, signal: controller.signal});
+                if (!response.ok) throw new Error();
+                const template = document.createElement('template');
+                template.innerHTML = await response.text();
+                if (controller !== active) return;
+                const result = template.content.firstElementChild;
+                if (!result?.matches('[data-music-response]')) throw new Error();
+                target.replaceChildren(result);
+                // A response can arrive while the editor is typing below.
+                if (music.contains(origin) && document.activeElement === origin) result.focus();
+            } catch (error) {
+                if (controller === active) target.textContent = results.dataset.failure;
+            } finally {
+                if (controller === active) music.removeAttribute('aria-busy');
+            }
+        }
+        form.addEventListener('submit', event => { event.preventDefault(); preview(); });
+        list.addEventListener('click', event => {
+            const button = event.target.closest('[data-check-release]');
+            if (button) preview(button.dataset.checkRelease);
+        });
+        details.addEventListener('change', event => {
+            const group = event.target.closest('fieldset');
+            if (group) group.querySelector('[data-use-music]').disabled = !group.querySelector(':checked');
+        });
+        details.addEventListener('click', event => {
+            const button = event.target.closest('[data-use-music]');
+            if (!button || music.hidden || !active) return;
+            const detail = {musicFields: []};
+            for (const box of button.closest('fieldset').querySelectorAll('[data-copy-field]:checked')) {
+                detail.musicFields.push(box.dataset.copyField);
+                detail[box.dataset.copyField] = box.value;
+            }
+            if (detail.musicFields.length) window.dispatchEvent(new CustomEvent('shelf:manual-add', {detail}));
+        });
+    }
 
     // This camera is an input device, never the operational Scan action.
     const button = document.getElementById('add-camera');

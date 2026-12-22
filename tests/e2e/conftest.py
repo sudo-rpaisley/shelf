@@ -133,6 +133,17 @@ _MUSIC_ID = "c0de0000-0000-4000-8000-000000000c01"
 _MUSIC_FIXTURE = _UPC_FIXTURES / f"musicbrainz_release_{_MUSIC_ID}.json"
 _VINYL_ID = _MUSIC_ID[:-1] + "2"
 _INVALID_CD_ID = _MUSIC_ID[:-1] + "3"
+_TAPE_IDS = (_MUSIC_ID[:-1] + '4', _MUSIC_ID[:-1] + '5')
+
+
+def _tape(rid):
+    release = json.loads(_MUSIC_FIXTURE.read_bytes())
+    release.pop('barcode')
+    release.update(id=rid, country='GB' if rid == _TAPE_IDS[1] else 'US',
+                   date='1994-02-11' if rid == _TAPE_IDS[1] else '1993-10-21')
+    release['media'][0]['format'] = 'Cassette'
+    release['media'][0]['tracks'][0]['number'] = 'B2' if rid == _TAPE_IDS[1] else 'A1'
+    return release
 
 
 _COVER_RELEASE = "c0de0000-0000-4000-8000-000000000220"
@@ -178,6 +189,11 @@ class _UpcStubHandler(http.server.BaseHTTPRequestHandler):
             status, headers, body = 200, {}, json.dumps(release).encode()
         elif parts.path == f"/musicbrainz/release/{_MUSIC_ID}":
             status, headers, body = 200, {}, _MUSIC_FIXTURE.read_bytes()
+        elif (parts.path == '/musicbrainz/release/' and parse_qs(parts.query).get('query') == [
+                'release:"Copper Orchard Hours" AND artist:"The Quiet Ferrymen" AND format:"Cassette"']):
+            status, headers, body = 200, {}, json.dumps({'releases': [_tape(rid) for rid in _TAPE_IDS]}).encode()
+        elif parts.path in {f'/musicbrainz/release/{rid}' for rid in _TAPE_IDS}:
+            status, headers, body = 200, {}, json.dumps(_tape(parts.path.rsplit('/', 1)[1])).encode()
         elif parts.path != "/lookup":
             status, headers, body = 404, {}, b'{"code":"NOT_FOUND"}'
         else:

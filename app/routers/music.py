@@ -16,7 +16,7 @@ from app.database import get_db, get_setting
 from app.features import require_feature
 from app.routers import add_values
 from app.services import covers, discogs, discogs_selection, item_write, music_artwork, music_catalog, musicbrainz
-from app.services import libraries, music_match, upc as upc_svc
+from app.services import libraries, music_match, music_preview, upc as upc_svc
 from app.services.catalogue_security import current_actor, recheck_writer, require_add_library, require_item_role
 from app.services.catalogue_security import require_catalogue_role as require_role
 from app.services.item_write import insert_item, update_item_fields
@@ -196,6 +196,44 @@ async def music_page(request: Request, q: str = Query(""), artist: str = Query("
         "destinations": destinations, "main_library_id": libraries.DEFAULT_LIBRARY_ID,
         "music_media_types": {key: MEDIA_TYPES[key] for key in MEDIA_TYPES if key in MUSIC_MEDIA_TYPES},
     })
+
+
+def _preview_access(request, source):
+    # Take a new read snapshot after each wait. Do not hold a connection
+    # while reading the request body or waiting on an external catalogue.
+    with get_db() as db:
+        db.execute('BEGIN')
+        recheck_writer(db, request.state.user)
+        if (get_setting(db, features.setting_key('music')) == '0'
+                or not add_values.editable_libraries(db, request.state.user)):
+            raise HTTPException(403, i18n.gettext('Editor role required'))
+        return (get_setting(db, 'discogs_token') or '') if source == 'discogs' else ''
+
+
+@router.post('/api/music/preview')
+async def preview_music(request: Request, _=Depends(require_role('editor'))):
+    """Read-only Add preview. Keep pasted links out of the URL and history."""
+    data = await request.form(max_files=0, max_fields=5)
+    fields = {'source', 'query', 'artist', 'media_type', '_csrf'}
+    if not set(data) <= fields or any(len(data.getlist(k)) != 1 or not isinstance(data[k], str) for k in data):
+        raise HTTPException(400, 'Invalid preview')
+    source, query, artist, media = (data.get(k, '').strip() for k in ('source', 'query', 'artist', 'media_type'))
+    try:
+        source, release_id = music_preview.resolve(source, query, artist, media)
+        token = _preview_access(request, source)
+        async with asyncio.timeout(30):
+            context = await music_preview.preview(source, release_id, query, artist, media, token)
+        if _preview_access(request, source) != token:
+            raise HTTPException(403, i18n.gettext('Editor role required'))
+    except music_preview.PreviewError as exc:
+        context = {'error': str(exc)}
+    except (ValueError, LookupError, AttributeError, TypeError, OverflowError, RecursionError,
+            httpx.HTTPError, httpx.InvalidURL, OSError, TimeoutError):
+        context = {'error': i18n.gettext('Could not read this link. Use a public HTTPS product page or an exact release link.')
+                   if source in ('link', 'shop') else i18n.gettext('Could not load results.')}
+    return request.app.state.templates.TemplateResponse(
+        request, 'fragments/music_preview.html', context, headers={'Cache-Control': 'no-store'},
+    )
 
 
 def _release_holders(db, release_id):

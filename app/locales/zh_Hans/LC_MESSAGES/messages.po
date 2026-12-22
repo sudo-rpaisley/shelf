@@ -3795,3 +3795,51 @@ msgstr "条形码无效"
 #: app/routers/items.py:208 app/routers/items.py:649
 msgid "Choose Collection or Wishlist."
 msgstr "请选择馆藏或心愿单。"
+
+#: app/routers/music.py:232 app/services/music_preview.py:40
+msgid "Could not read this link. Use a public HTTPS product page or an exact release link."
+msgstr "无法读取此链接。请使用公开的 HTTPS 商品页面或具体发行版本的链接。"
+
+#: app/services/music_preview.py:53
+msgid "Use an exact release link, not a release group, artist or master."
+msgstr "请使用具体发行版本的链接，不要使用发行组、艺人或主版本的链接。"
+
+#: app/services/music_preview.py:71
+msgid "Configure a Discogs API token in Settings first."
+msgstr "请先在设置中配置 Discogs API 令牌。"
+
+#: app/services/music_preview.py:83
+msgid "Discogs rejected the configured token."
+msgstr "Discogs 拒绝了已配置的令牌。"
+
+#: app/services/music_preview.py:203
+msgid "No music details found. Try another search or enter the details by hand."
+msgstr "未找到音乐信息。请换个关键词搜索或手动输入详情。"
+
+#: app/templates/add.html:60 app/templates/add.html:71
+msgid "Exact release or shop link"
+msgstr "具体发行版本或商店链接"
+
+#: app/templates/add.html:75
+msgid "Preview music"
+msgstr "预览音乐信息"
+
+#: app/templates/fragments/music_preview.html:3
+msgid "Choose a pressing to check its details."
+msgstr "选择一个版本以核对详情。"
+
+#: app/templates/fragments/music_preview.html:3
+msgid "Select the details to copy. Tracks are shown for comparison only."
+msgstr "请选择要复制的信息。曲目仅供对照。"
+
+#: app/templates/fragments/music_preview.html:14
+msgid "This release does not match your selected format."
+msgstr "此发行版本与所选格式不符。"
+
+#: app/templates/fragments/music_preview.html:18
+msgid "Format unconfirmed. Check your copy before saving."
+msgstr "格式尚未确认。保存前请核对手中的版本。"
+
+#: app/templates/fragments/music_preview.html:23
+msgid "Copy selected details"
+msgstr "复制所选信息"
