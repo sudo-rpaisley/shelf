@@ -108,13 +108,16 @@ def _names(value):
 
 
 def _formats(node):
-    value = node.get('musicReleaseFormat') or node.get('format')
-    for fmt in value if isinstance(value, list) else [value]:
-        name = _name(fmt) or (_name(fmt.get('@id')) if isinstance(fmt, dict) else '')
-        # Schema.org uses enumeration URLs. Never turn an arbitrary URL
-        # into metadata by keeping the last part of its path.
-        if name and re.fullmatch(r'(?:https?://schema\.org/)?[\w .-]{1,80}', name):
-            yield name.rsplit('/', 1)[-1]
+    # Preserve every descriptor, including sizes such as 12" Vinyl. A
+    # conflicting second format must not disappear from the comparison.
+    for key in ('musicReleaseFormat', 'format'):
+        value = node.get(key)
+        for fmt in value if isinstance(value, list) else [value]:
+            for name in ([_name(fmt), _name(fmt.get('@id'))] if isinstance(fmt, dict) else [_name(fmt)]):
+                if name:
+                    # Strip only known Schema.org enumeration prefixes. The
+                    # proposal's plain-text check refuses other URLs as a whole.
+                    yield re.sub(r'^https?://schema\.org/(?=[\w.-]+$)', '', name)
 
 
 def _tracks(rows):

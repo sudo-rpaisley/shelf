@@ -207,3 +207,24 @@ def test_music_preview_failed_link_correct_and_retry(authed_page, live_server):
     expect(form.locator('[name=publisher]')).to_have_value('Do not replace')
     expect(page.locator('#manual-media-type')).to_have_value('cassette')
     expect(page.locator('#scan-results')).to_be_empty()
+
+
+def test_music_preview_late_details_keep_draft_caret(authed_page, live_server):
+    page = authed_page
+    panel, form = open_add(page, live_server)
+    link = panel.locator('[name=link]')
+    panel.locator('[name=source]').select_option('link')
+    link.fill('https://musicbrainz.org/release/' + _TAPE_IDS[1])
+    held = []
+    page.route('**/api/music/preview', lambda route: held.append(route))
+    with page.expect_request('**/api/music/preview'):
+        link.press('Enter')
+    title = form.locator('[name=title]')
+    title.fill('My tape')
+    title.press('ArrowLeft')
+    held[0].continue_()
+    expect(panel.locator('[data-music-details]')).to_contain_text('B2 · Lantern Song')
+    expect(title).to_be_focused()
+    assert title.evaluate('el => el.selectionStart') == 6
+    page.keyboard.type('!')
+    expect(title).to_have_value('My tap!e')

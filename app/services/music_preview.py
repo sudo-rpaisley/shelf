@@ -87,8 +87,11 @@ async def _discogs(client, token, release_id, query, artist, medium):
     if token.strip() in json.dumps(raw, ensure_ascii=False):
         raise ValueError
     if release_id:
+        # A master may share its number with an unrelated pressing. The
+        # ordinary detail response, unlike search hits, has no type marker.
         if (type(raw.get('id')) is not int or raw['id'] != release_id or not _text(raw.get('title'))
-                or raw.get('type', 'release') != 'release'):
+                or raw.get('type', 'release') != 'release'
+                or {'main_release', 'main_release_url', 'versions_url', 'most_recent_release'} & raw.keys()):
             raise ValueError
         row = discogs.normalise_release(raw)
         codes = {i['value'] for i in row['identifiers'] if i['identifier_type'] == 'barcode'}
@@ -106,7 +109,7 @@ def _formats(summary):
     names = re.sub(r'format\b', '', summary.casefold())
     return {key for key, pattern in (
         ('cassette', r'\b(?:cassette|audiocassette|compactcassette)\b'),
-        ('vinyl', r'\b(?:vinyl|lp)\b'), ('cd', r'\b(?:cd|cd-r|compact disc|compactdisc)\b'),
+        ('vinyl', r'\b(?:vinyl|lp)\b|\b(?:7|10|12)\s*["″]'), ('cd', r'\b(?:cd|cd-r|compact disc|compactdisc)\b'),
         ('digital_music', r'\b(?:digital|digitalmedia|digitaldownload|download|file|mp3|flac)\b'),
         ('music_other', r'\b(?:dvd|blu-?ray|8-track|eighttrack|minidisc|sacd|digitalaudiotape|laserdisc)\b'),
     ) if re.search(pattern, names)}

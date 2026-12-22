@@ -373,3 +373,33 @@ def test_music_preview_shop_stream_bounds(editor_client, local, case):
     assert ('data-use-music' in result) == (case == 'boundary') and len(local.calls) == 1
     if case != 'offline':
         assert stream.closed and stream.read == {'boundary': 2, 'streamed': 3}.get(case, 0)
+
+
+@pytest.mark.parametrize('case', ['vinyl', 'mixed', 'size', 'alias', 'descriptor', 'separate', 'schema'])
+def test_music_preview_shop_conflicting_carrier(editor_client, local, case):
+    evidence = {
+        'vinyl': {'format': '12" Vinyl'},
+        'mixed': {'musicReleaseFormat': ['Cassette', '12" Vinyl']},
+        'size': {'format': '7″'},
+        'alias': {'musicReleaseFormat': 'Cassette', 'format': '10" Vinyl'},
+        'descriptor': {'format': 'Cassette / Vinyl (Limited Edition)'},
+        'separate': {'format': {'name': 'Cassette', '@id': 'https://schema.org/VinylFormat'}},
+        'schema': {'musicReleaseFormat': ['https://schema.org/CassetteFormat', 'https://schema.org/CDFormat']},
+    }[case]
+    local.replies.append(html_page(product(**{'@type': 'Product', 'name': 'Mixed', **evidence})))
+    body = read(editor_client, SHOP)
+    assert 'does not match your selected format' in body and 'data-use-music' not in body
+
+
+@pytest.mark.parametrize('case', ['master', 'versions', 'group', 'releases'])
+def test_music_preview_non_release_shape_even_when_id_matches(editor_client, local, configured, case):
+    source, payload = {
+        'master': (DC, {'id': 1864, 'main_release': 1865, 'versions_url': 'https://api.discogs.com/masters/1864/versions'}),
+        'versions': (DC, {'id': 1864, 'versions_url': 'https://api.discogs.com/masters/1864/versions'}),
+        'group': (MB + RID, {'id': RID, 'primary-type': 'Album', 'releases': [{'id': RID[:-1] + '5'}]}),
+        'releases': (MB + RID, {'id': RID, 'releases': []}),
+    }[case]
+    local.replies.append(dict(payload, title='Not a pressing'))
+    body = read(editor_client, source)
+    assert 'role="alert"' in body and 'Not a pressing' not in body and 'data-use-music' not in body
+    assert len(local.calls) == 1

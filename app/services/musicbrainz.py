@@ -333,7 +333,10 @@ async def lookup_release(
         return provider_result.no_match("musicbrainz")
     if str(result.payload["id"]).casefold() != release_id.casefold():
         return provider_result.no_match("musicbrainz")
-    if preview and not result.payload.get('title'):
+    # Release-group evidence belongs *inside* release-group on a pressing.
+    # An ID in a group-shaped answer does not establish release identity.
+    if preview and (not result.payload.get('title') or
+                    {'primary-type', 'primary-type-id', 'secondary-types', 'releases', 'release-count'} & result.payload.keys()):
         return provider_result.no_match('musicbrainz')
     if require_track_listing:
         _require_track_listing(result.payload)

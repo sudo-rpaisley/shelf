@@ -249,6 +249,7 @@
         });
         async function preview(release) {
             if (music.hidden) return;
+            const origin = document.activeElement;
             discard(!!release);
             const controller = active = new AbortController();
             const source = release ? 'link' : fields.source.value;
@@ -268,7 +269,8 @@
                 const result = template.content.firstElementChild;
                 if (!result?.matches('[data-music-response]')) throw new Error();
                 target.replaceChildren(result);
-                result.focus();
+                // A response can arrive while the editor is typing below.
+                if (music.contains(origin) && document.activeElement === origin) result.focus();
             } catch (error) {
                 if (controller === active) target.textContent = results.dataset.failure;
             } finally {
