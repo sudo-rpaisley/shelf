@@ -30,7 +30,6 @@ from app.routers.items_common import SORT_OPTIONS
 from app.routers.series import find_gaps
 from app.services import user_state, media_groups, libraries
 from app.routers import add_values, library_access
-from app.services import libraries
 from app.services import item_template, item_write
 from app.services import locations as location_svc
 from app.services.home_dashboard import dashboard_summary, recent_credits
