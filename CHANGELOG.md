@@ -16,6 +16,9 @@ release attestation validates this candidate.
 
 ### Added
 
+- Add shows the existing item before restoring it from Trash or moving it from
+  the wishlist to the collection. You can cancel and correct the barcode. The
+  receipt shows the stored title and ownership.
 - Open **Add** from Browse to search, scan a barcode into a draft, or enter
   details by hand. Review and correct the fields before saving to your
   collection or wishlist. A failed validation keeps the form and chosen file.

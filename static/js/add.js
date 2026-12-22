@@ -73,6 +73,30 @@
     // A newer edit also owns its DOM if the previous save succeeds late.
     const pending = new WeakMap();
     const edits = ['input', 'change', 'shelf:reviewed', 'shelf:copied'];
+    const panel = entry?.querySelector('[data-match-panel]');
+    let uncertain = false;
+    if (panel) {
+        const form = panel.closest('form');
+        // Any change withdraws the choice, even if the old value is typed
+        // again. A plain Save always requests a fresh check.
+        for (const event of edits) entry.addEventListener(event, () => panel.replaceChildren());
+        form.addEventListener('submit', e => {
+            if (uncertain && !window.confirm(panel.dataset.retry)) {
+                e.preventDefault();
+                e.stopImmediatePropagation();
+            }
+        }, true);
+        panel.addEventListener('click', e => {
+            if (e.target.closest('[data-cancel-match]')) {
+                panel.replaceChildren();
+                form.elements.isbn.focus();
+            } else if (e.target.closest('[data-accept-match]')) {
+                const field = form.elements.add_review;
+                field.value = e.target.closest('[data-add-match]').dataset.addMatch;
+                try { form.requestSubmit(); } finally { field.value = 'check'; }
+            }
+        });
+    }
     document.body.addEventListener('htmx:beforeRequest', e => {
         const form = e.detail.elt;
         if (e.defaultPrevented || !form.matches('form[hx-post$="/api/items/manual"]')) return;
@@ -80,8 +104,10 @@
         error.hidden = true;
         const host = form.closest('[x-data="manualAddForm"]');
         const save = {form, host, error, edited: false, cover: form.elements.cover.files[0]};
+        if (panel) panel.replaceChildren();
         pending.set(e.detail.xhr, save);
         save.edit = event => {
+            save.changed = true;
             // Typing a new search doesn't edit the draft. Choosing a result does.
             if (search && search.contains(event.target)) return;
             save.edited = true;
@@ -92,6 +118,20 @@
         const detail = e.detail;
         const save = pending.get(detail.xhr);
         if (!save || !detail.shouldSwap) return;
+        if (panel && detail.serverResponse.includes('data-add-match=')) {
+            const template = document.createElement('template');
+            template.innerHTML = detail.serverResponse;
+            const match = template.content.firstElementChild;
+            if (match?.matches('[data-add-match]')) {
+                save.reported = true;
+                detail.shouldSwap = false;
+                if (!save.changed) {
+                    panel.replaceChildren(match);
+                    match.querySelector('[data-cancel-match]').focus();
+                }
+                return;
+            }
+        }
         const card = scanResponseCard(detail.serverResponse);
         const error = card && card.querySelector('[data-scan-error]');
         save.confirmed = card && !error && scanCardOutcome(card).ok;
@@ -113,6 +153,7 @@
         if (!save) return;
         pending.delete(e.detail.xhr);
         for (const event of edits) save.host.removeEventListener(event, save.edit);
+        if (panel) uncertain = !e.detail.successful || (!save.reported && !save.message);
         if (!e.detail.successful || !save.reported) {
             save.error.textContent = save.message || save.error.dataset.addError;
             save.error.hidden = false;
