@@ -25,7 +25,7 @@
            posts no `tags` and no `reading_status`. #}
         {% if add_entry %}
         <form hx-post="{{ mount }}/api/items/manual" hx-target="#scan-results" hx-swap="afterbegin" hx-sync="this:drop"
-              hx-include="#manual-media-type, #platform, #scan-mode" enctype="multipart/form-data" class="space-y-3">
+              hx-include="#manual-media-type, #platform, #scan-mode, #add-library" enctype="multipart/form-data" class="space-y-3">
             <input type="hidden" name="add_review" value="check">
         {% elif manual_host == 'panel' %}
         <form hx-post="/api/items/manual" hx-target="#scan-results" hx-swap="afterbegin" hx-sync="this:drop"

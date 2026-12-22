@@ -55,6 +55,8 @@
         <h2 class="text-lg font-semibold">{{ _('Review before adding') }}</h2>
         <p class="text-xs text-shelf-muted">{{ _('Check the edition and barcode against your copy. Save uses these fields, without linking to a provider.') }}</p>
         <div class="flex flex-wrap items-center gap-3">
+            {% set add_entry = true %}
+            {% include 'fragments/add_library.html' %}
             <select id="scan-mode" name="mode" aria-label="{{ _('Add') }}" class="bg-shelf-bg border border-shelf-border rounded-lg px-3 py-2 text-sm">
                 <option value="add">{{ _('Add to Collection') }}</option>
                 <option value="wishlist"{% if mode == 'wishlist' %} selected{% endif %}>{{ _('Add to Wishlist') }}</option>
@@ -68,7 +70,6 @@
             <video id="add-video" class="w-full" muted playsinline autoplay></video>
         </div>
         {% set manual_host = 'panel' %}
-        {% set add_entry = true %}
         {% include 'fragments/manual_add_form.html' %}
     </section>
 </div>

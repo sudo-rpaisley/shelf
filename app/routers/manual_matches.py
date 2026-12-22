@@ -10,6 +10,7 @@ import json
 import time
 
 from app import auth, i18n
+from app.routers import add_values
 from app.services import covers, isbn as isbn_svc, item_write, libraries, lists
 from app.services.catalogue_security import require_item_role
 
@@ -85,13 +86,15 @@ def _stale():
     return item_write.ItemValueError(i18n.gettext('This match has changed or expired. Check your draft and save again.'))
 
 
-def check(db, form, key, isbn, upc, media_type, mode):
+def check(db, form, key, isbn, upc, media_type, mode, library_id):
     """Return the live duplicate and any question still requiring a decision."""
     if mode not in ('add', 'wishlist'):
         raise _stale()
     choice = form.get('add_review')
     existing, deleted_id = _target(db, isbn, upc, media_type)
     item_id = existing['id'] if existing else deleted_id
+    if item_id:
+        add_values.check_destination(db, item_id, library_id)
     wished = item_id and lists.is_member(db, lists.WISHLIST, item_id)
     if not item_id or (existing and (mode == 'wishlist' or not wished)):
         if choice != 'check':  # A stale decision must not turn into an insert or duplicate.

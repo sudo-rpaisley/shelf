@@ -1,0 +1,11 @@
+<label class="block text-sm min-w-0">{{ _('Library') }}
+    <select {% if add_entry %}id="add-library" {% endif %}name="library_id" required
+            class="max-w-full bg-shelf-bg border border-shelf-border rounded-lg px-3 py-2 text-sm">
+        {% if destinations|length != 1 and main_library_id not in destinations|map(attribute='id') %}
+        <option value="">{{ _('Choose a library') }}</option>
+        {% endif %}
+        {% for library in destinations %}
+        <option value="{{ library.id }}"{% if library.id == main_library_id %} selected{% endif %}>{{ library.name }}</option>
+        {% endfor %}
+    </select>
+</label>

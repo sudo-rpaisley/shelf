@@ -3775,3 +3775,23 @@ msgstr "Non è stato possibile confermare l’ultimo salvataggio. Controlla prim
 #: app/templates/fragments/scan_result.html:42
 msgid "Already in catalogue"
 msgstr "Già nel catalogo"
+
+#: app/routers/add_values.py:30
+msgid "You can no longer add items to this library. Choose another library."
+msgstr "Non puoi più aggiungere elementi a questa biblioteca. Scegli un’altra biblioteca."
+
+#: app/routers/add_values.py:36
+msgid "This barcode is unavailable in the selected library."
+msgstr "Questo codice a barre non è disponibile nella biblioteca selezionata."
+
+#: app/routers/add_values.py:49
+msgid "This format does not support a status."
+msgstr "Questo formato non prevede uno stato."
+
+#: app/routers/add_values.py:68 app/routers/add_values.py:75
+msgid "Invalid barcode"
+msgstr "Codice a barre non valido"
+
+#: app/routers/items.py:208 app/routers/items.py:649
+msgid "Choose Collection or Wishlist."
+msgstr "Scegli Collezione o Lista desideri."
