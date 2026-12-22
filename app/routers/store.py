@@ -122,8 +122,9 @@ def _existing_row_result(raw, isbn13, *, user_id=None):
             f"SELECT i.id, i.title, i.owned, {lists.WISHLISTED_SQL} AS wishlisted "
             "FROM items_live i WHERE i.id = ?", (existing_id,),
         ).fetchone() if existing_id is not None else None
+        if restored_id is not None or (existing and not existing['owned'] and not existing['wishlisted']):
+            items_common.authorize_item_targets(db, [existing_id])
         if existing and not existing["owned"] and not existing["wishlisted"]:
-            require_item_role(db, existing["id"], "editor")
             # No `logger.*`/`_log_scan` in here — G3.
             update_item_fields(db, existing["id"], {"wishlisted": True})
             newly_wishlisted = True
@@ -286,6 +287,9 @@ async def store_queue(request: Request, _=Depends(require_role("editor")),
                         wishlisted=True,
                         source="store_queue",
                     )
+                    # As on the metadata path, check the actual parent: a
+                    # restore may have returned an item outside Main Library.
+                    items_common.authorize_item_targets(db, [item_id])
                     user_state_items.remember_wishlist_item(db, user_id, item_id)
             except sqlite3.IntegrityError:
                 lost = _existing_row_result(raw, isbn13, user_id=user_id)  # lost race, as above

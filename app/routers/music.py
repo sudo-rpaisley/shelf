@@ -198,6 +198,22 @@ async def music_page(request: Request, q: str = Query(""), artist: str = Query("
     })
 
 
+def _release_holders(db, release_id):
+    # Older rows may differ only by case. The unique index is case-sensitive;
+    # never pick one of two possible holders, including those in Trash.
+    return db.execute(
+        'SELECT item_id FROM music_releases WHERE musicbrainz_release_id = ? COLLATE NOCASE LIMIT 2',
+        (release_id,),
+    ).fetchall()
+
+
+def _local_release_state(db, item_id, release):
+    # Tracks can predate a release. Even identifiers hidden by Discogs cache
+    # expiry can still determine the selected pressing.
+    return {"release": release or {"media": music_catalog.get_media(db, item_id)},
+            "stored_identifiers": music_catalog.get_identifiers(db, item_id)}
+
+
 @router.post("/api/music/add")
 async def add_music_release(request: Request, release_id: str = Form(...), media_type: str = Form(""),
                             location_id: int | None = Form(None), owned: int = Form(1),
@@ -219,8 +235,11 @@ async def add_music_release(request: Request, release_id: str = Form(...), media
             require_add_library(db, library_id)
         # The sidecar read deliberately includes Trash, but permission is
         # checked before disclosure or a user-requested restore.
-        existing = db.execute("SELECT item_id FROM music_releases WHERE musicbrainz_release_id = ?", (release_id,)).fetchone()
-        if existing:
+        holders = _release_holders(db, release_id)
+        if len(holders) > 1:
+            return HTMLResponse('That exact release is already catalogued', status_code=409)
+        if holders:
+            existing = holders[0]
             require_item_role(db, existing["item_id"], "editor", include_deleted=True)
             parent = libraries.item_library_id(db, existing['item_id'])
             if library_id is not None and parent != library_id:
@@ -237,6 +256,7 @@ async def add_music_release(request: Request, release_id: str = Form(...), media
             current = music_catalog.get_release(db, target["id"])
             if current and current.get("musicbrainz_release_id"):
                 return HTMLResponse("This item already has a different exact release identity", status_code=409)
+            original = _local_release_state(db, target['id'], current)
         else:
             if library_id is None:
                 library_id = libraries.DEFAULT_LIBRARY_ID
@@ -250,9 +270,11 @@ async def add_music_release(request: Request, release_id: str = Form(...), media
     if not result.found:
         return HTMLResponse(_provider_error(result) or "Release lookup failed", status_code=502)
     release = result.payload
-    if (not isinstance(release, dict) or release.get('musicbrainz_release_id') != release_id
+    if (not isinstance(release, dict) or not isinstance(release.get('musicbrainz_release_id'), str)
+            or release['musicbrainz_release_id'].casefold() != release_id.casefold()
             or not isinstance(release.get('title'), str) or not release['title'].strip()):
         return HTMLResponse('Release lookup failed', status_code=502)
+    release_id = release['musicbrainz_release_id']
     if media_type not in MUSIC_MEDIA_TYPES:
         media_type = _infer_media_type(release) or ""
     if not media_type:
@@ -264,14 +286,15 @@ async def add_music_release(request: Request, release_id: str = Form(...), media
         with get_db() as db, item_write._write_scope(db):
             recheck_writer(db)
             require_add_library(db, library_id)
-            if db.execute('SELECT 1 FROM music_releases WHERE musicbrainz_release_id = ?', (release_id,)).fetchone():
+            if _release_holders(db, release_id):
                 return HTMLResponse('That exact release is already catalogued', status_code=409)
             if target:
                 _check_music_target(db, target['id'], library_id)
                 live_target = _music_item(db, target["id"])
                 if not live_target:
                     return HTMLResponse("Music item not found", status_code=404)
-                if dict(live_target) != dict(target) or music_catalog.get_release(db, target['id']) != current:
+                latest = music_catalog.get_release(db, target['id'])
+                if dict(live_target) != dict(target) or _local_release_state(db, target['id'], latest) != original:
                     return HTMLResponse('This music item has changed. Check it and try again.', status_code=409)
                 # Preserve scanned identity; only fill a blank provider barcode
                 # through the canonical writer's hidden-collision protection.
@@ -331,10 +354,7 @@ def _match_item(db, request, item_id):
     release = music_catalog.get_release(db, item_id)
     if release and release["musicbrainz_release_id"]:
         raise HTTPException(409, i18n.gettext("This item already has a MusicBrainz release."))
-    # Expired Discogs cache entries are hidden by get_release, but their
-    # identifiers can still determine the selected pressing.
-    metadata = {"release": release or {"media": music_catalog.get_media(db, item_id)},
-                "stored_identifiers": music_catalog.get_identifiers(db, item_id)}
+    metadata = _local_release_state(db, item_id, release)
     library_id = libraries.item_library_id(db, item_id)
     return item, release, music_match.fingerprint(user, library_id, item, metadata)
 

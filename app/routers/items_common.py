@@ -474,7 +474,7 @@ async def _scan_upc(request: Request, templates, upc_code: str, media_type: str,
             "SELECT id, title, media_type FROM items_live WHERE upc = ?", (upc_key,)
         ).fetchone()
         if existing:
-            require_item_role(db, existing["id"], "editor")
+            authorize_item_targets(db, [existing['id']])
         if existing and mode != "wishlist":
             promoted = item_write.promote_wishlisted(db, existing["id"])
     if existing:
@@ -597,7 +597,7 @@ async def _scan_upc(request: Request, templates, upc_code: str, media_type: str,
         catalogue_security.recheck_writer(db)
         existing = _find_upc_row(db, upc_key, media_type)
         if existing:
-            require_item_role(db, existing["id"], "editor")
+            authorize_item_targets(db, [existing['id']])
         if existing is None:
             try:
                 item_id = insert_item(
@@ -620,7 +620,7 @@ async def _scan_upc(request: Request, templates, upc_code: str, media_type: str,
                 existing = _find_upc_row(db, upc_key, media_type)
                 if existing is None:
                     raise
-                require_item_role(db, existing["id"], "editor")
+                authorize_item_targets(db, [existing['id']])
         promoted = bool(existing) and mode != "wishlist" and item_write.promote_wishlisted(db, existing["id"])
         if item_id:
             cover_bindings = authorize_item_targets(db, [item_id])
@@ -751,7 +751,7 @@ async def _scan_upc_game(request: Request, templates, upc_norm: str, product: di
         catalogue_security.recheck_writer(db)
         existing = _find_upc_row(db, upc_key, "video_game")
         if existing:
-            require_item_role(db, existing["id"], "editor")
+            authorize_item_targets(db, [existing['id']])
         if existing is None:
             try:
                 item_id = insert_item(
@@ -775,7 +775,7 @@ async def _scan_upc_game(request: Request, templates, upc_norm: str, product: di
                 existing = _find_upc_row(db, upc_key, "video_game")
                 if existing is None:
                     raise
-                require_item_role(db, existing["id"], "editor")
+                authorize_item_targets(db, [existing['id']])
         promoted = bool(existing) and mode != "wishlist" and item_write.promote_wishlisted(db, existing["id"])
         if item_id:
             cover_bindings = authorize_item_targets(db, [item_id])

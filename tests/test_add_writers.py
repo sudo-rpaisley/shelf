@@ -398,3 +398,134 @@ def test_store_never_replaces_an_uncertain_save_with_a_bare_insert(editor_client
     with pytest.raises(OSError, match='uncertain write'):
         editor_client.post('/api/store/queue', json={'isbns': [ISBN]})
     fallback.assert_not_called()
+
+
+@pytest.mark.parametrize('answer', ['bare', 'metadata'])
+def test_store_library_archived_during_lookup(db, editor_client, monkeypatch, answer):
+    async def archive(*args, **kwargs):
+        with get_db() as other:
+            other.execute('UPDATE libraries SET is_archived=1 WHERE id=1')
+        return _book() if answer == 'metadata' else (None, None, {}, pr.no_match('openlibrary'))
+
+    monkeypatch.setattr(items_common, '_lookup_metadata', archive)
+    before = snapshot(db)
+    response = editor_client.post('/api/store/queue', json={'isbns': [ISBN]})
+    assert response.status_code == 404 and snapshot(db) == before
+    assert db.execute('SELECT is_archived FROM libraries WHERE id=1').fetchone()[0] == 1
+    assert not db.execute('SELECT * FROM library_items').fetchall()
+
+
+@pytest.mark.parametrize('surface', ['store', 'store_restore', 'manual', 'scan', 'scan_restore', 'upc'])
+def test_existing_archived_items_are_not_acquisitions(db, editor_client, editor_user, surface):
+    _library(db, editor_user)  # Keep the editor's other catalogue access.
+    disc = surface == 'upc'
+    item = _insert_item(db, media_type='dvd' if disc else 'kids_book' if surface.endswith('_restore') else 'book',
+                        isbn=None if disc else ISBN, upc=EAN if disc else None, owned=0,
+                        wishlisted=not surface.startswith('store'))
+    if surface.endswith('_restore'):
+        item_write.trash_item(db, item)
+    db.execute('UPDATE libraries SET is_archived=1 WHERE id=1')
+    db.commit()
+    before = snapshot(db)
+    if surface.startswith('store'):
+        response = editor_client.post('/api/store/queue', json={'isbns': [ISBN]})
+    elif surface == 'manual':
+        response = editor_client.post('/api/items/manual', data={'title': 'Old manual client', 'isbn': ISBN})
+    else:
+        response = editor_client.post('/api/scan', data={'isbn': UPC if disc else ISBN})
+    assert response.status_code == 404 and snapshot(db) == before
+
+
+@pytest.mark.parametrize('mode', ['add', 'wishlist', 'lookup', 'inventory'])
+def test_confirmed_legacy_mapping_needs_current_access(db, editor_client, editor_user, monkeypatch, mode):
+    from app.routers import items
+    from app.services import legacy_book
+    from tests.test_legacy_book_scan import KRISTY_ISBN13, KRISTY_UPC5
+
+    if mode == 'wishlist':
+        _library(db, editor_user)  # Still an editor, just not at the destination.
+        db.commit()
+
+    async def verify(raw):
+        assert raw == KRISTY_UPC5
+        with get_db() as other:
+            _change(other, editor_user['id'], 'membership')
+        match = legacy_book.LegacyBookMatch(KRISTY_ISBN13, *_book())
+        return legacy_book.LegacyBookResolution('found', matches=(match,))
+
+    monkeypatch.setattr(items, '_verify_legacy_book_barcode', verify)
+    before = snapshot(db)
+    result = editor_client.post('/api/scan', data={'isbn': KRISTY_UPC5, 'legacy_confirm_isbn13': KRISTY_ISBN13,
+                                                  'mode': mode})
+    assert result.status_code == 403 and snapshot(db) == before
+    assert libraries.membership_role(db, editor_user, 1) == 'viewer'
+    assert not db.execute('SELECT * FROM legacy_book_mappings').fetchall()
+    assert cover_queue.stats()['queued'] == 0
+
+
+@pytest.mark.parametrize('edit', ['track', 'identifier'])
+def test_music_lookup_protects_standalone_edits(db, editor_client, monkeypatch, edit):
+    item = _insert_item(db, title='Unbound', media_type='cd', isbn=None)
+    medium = db.execute('INSERT INTO music_media(item_id, position) VALUES (?, 1)', (item,)).lastrowid
+    db.execute("INSERT INTO music_tracks(medium_id, position, title) VALUES (?, 1, 'Local')", (medium,))
+    db.commit()
+    before = snapshot(db)
+
+    async def answer(*args):
+        with get_db() as other:
+            if edit == 'track':
+                other.execute("UPDATE music_tracks SET title='Correction' WHERE medium_id=?", (medium,))
+            else:
+                other.execute("INSERT INTO music_identifiers(item_id, identifier_type, value) VALUES (?, 'catalog', 'ABC')",
+                              (item,))
+        return pr.found('musicbrainz', _album())
+
+    monkeypatch.setattr(musicbrainz, 'lookup_release', answer)
+    result = editor_client.post('/api/music/add', data={'release_id': 'release', 'target_item_id': item},
+                                follow_redirects=False)
+    assert result.status_code == 409 and snapshot(db) == before
+    assert music_catalog.get_release(db, item) is None
+    assert music_catalog.get_media(db, item)[0]['tracks'][0]['title'] == ('Correction' if edit == 'track' else 'Local')
+    assert [r['value'] for r in music_catalog.get_identifiers(db, item)] == (['ABC'] if edit == 'identifier' else [])
+
+
+MBID = '6c4aba5c-b262-47a4-92e3-b3ff5893d9a5'
+
+
+def test_music_case_equivalent_provider_answer(db, editor_client, monkeypatch):
+    monkeypatch.setattr(musicbrainz, 'lookup_release', AsyncMock(return_value=pr.found('musicbrainz', _album(MBID))))
+    monkeypatch.setattr(musicbrainz, 'cover_art', AsyncMock(return_value=pr.found('coverartarchive', [])))
+    result = editor_client.post('/api/music/add', data={'release_id': MBID.upper()}, follow_redirects=False)
+    assert result.status_code == 303
+    row, = db.execute('SELECT musicbrainz_release_id FROM music_releases').fetchall()
+    assert row[0] == MBID
+
+
+@pytest.mark.parametrize('state', ['live', 'trash', 'ambiguous', 'concurrent'])
+def test_music_checks_case_equivalent_holders(db, editor_client, monkeypatch, state):
+    item = _insert_item(db, title='Stored', media_type='cd', isbn=None)
+    if state == 'concurrent':
+        async def claim(*args):
+            with get_db() as other:
+                music_catalog.save_release(other, item, _album(MBID.upper()))
+            return pr.found('musicbrainz', _album(MBID))
+        monkeypatch.setattr(musicbrainz, 'lookup_release', claim)
+    else:
+        music_catalog.save_release(db, item, _album(MBID.upper()))
+    if state in ('trash', 'ambiguous'):
+        item_write.trash_item(db, item)
+    if state == 'ambiguous':
+        second = _insert_item(db, title='Another', media_type='cd', isbn=None)
+        music_catalog.save_release(db, second, _album(MBID))
+        item_write.trash_item(db, second)
+    db.commit()
+    before = snapshot(db)
+    result = editor_client.post('/api/music/add', data={'release_id': MBID}, follow_redirects=False)
+    if state in ('live', 'trash'):
+        assert result.status_code == 303
+        assert result.headers['location'] == f'/music/item/{item}' + ('?restored=1' if state == 'trash' else '')
+        assert db.execute('SELECT title FROM items_live WHERE id=?', (item,)).fetchone()[0] == 'Stored'
+    else:
+        assert result.status_code == 409 and snapshot(db) == before
+    ids = [r[0] for r in db.execute('SELECT musicbrainz_release_id FROM music_releases ORDER BY item_id')]
+    assert ids == [MBID.upper()] + ([MBID] if state == 'ambiguous' else [])
