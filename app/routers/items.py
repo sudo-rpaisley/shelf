@@ -645,7 +645,9 @@ async def manual_add(request: Request, _=Depends(require_catalogue_role("editor"
     mode = form.get("mode", "add")
 
     try:
-        if mode not in ('add', 'wishlist'):
+        # The legacy manual API deliberately treats unfamiliar modes as Add.
+        # A reviewed form must name the destination it actually displays.
+        if 'add_review' in form and mode not in ('add', 'wishlist'):
             raise ItemValueError(i18n.gettext('Choose Collection or Wishlist.'))
         isbn13, upc_code = add_values.manual_codes(isbn, reviewed='add_review' in form)
         pub_year = add_values.year(form.get('publish_year', ''))
