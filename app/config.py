@@ -43,6 +43,9 @@ BOOK_MEDIA_TYPES = frozenset({
     "manga", "digital_manga",
 })
 
+# Formats with a title-search provider whose results can seed a manual draft.
+TITLE_SEARCH_MEDIA_TYPES = BOOK_MEDIA_TYPES | {"video_game", "digital_game", "dvd"}
+
 
 # The words a stored reading_status value is shown as. The stored values stay
 # want_to_read / reading / read for every type; only the words change. A Python

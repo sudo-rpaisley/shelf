@@ -15,7 +15,7 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse
 
 from app import i18n
-from app.config import HTTP_TIMEOUT, MEDIA_TYPES, canonical_media_type
+from app.config import HTTP_TIMEOUT, MEDIA_TYPES, MUSIC_MEDIA_TYPES, TITLE_SEARCH_MEDIA_TYPES, canonical_media_type
 from app.database import get_db, get_game_platforms, get_setting
 from app.routers import items_common, magazines
 from app.services import audnexus, covers, igdb, item_write, openlibrary, restore_report, scan_outcome, tmdb
@@ -27,6 +27,14 @@ from app.services.item_write import ItemValueError, insert_item, update_item_fie
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api")
+
+
+def _title_search_status(result):
+    # Some clients use no_match for non-200 responses too. An unavailable
+    # endpoint is not evidence that a catalogue search found nothing.
+    if result.outcome == "no_match" and (result.unreadable or result.status not in (None, 200)):
+        return "offline"
+    return scan_outcome.not_found_status(result)
 
 
 def _destination(db, location_id, library_id):
@@ -45,7 +53,7 @@ async def search_games(
     return await _game_search_results(request, q, platform)
 
 
-async def _game_search_results(request, q, platform):
+async def _game_search_results(request, q, platform, *, media_type="video_game", review_only=False):
     """Search IGDB for video games by title + optional platform. Returns HTMX fragment."""
     templates = request.app.state.templates
     if not q.strip():
@@ -67,13 +75,14 @@ async def _game_search_results(request, q, platform):
             platform=platform or None, limit=10,
         )
     results = result.payload or []
-    search_status = scan_outcome.not_found_status(result)
+    search_status = _title_search_status(result)
     search_provider = scan_outcome.provider_label(result)
 
     return templates.TemplateResponse(
         request, "fragments/game_search_results.html",
         {
             "results": results, "platform": platform, "query": q.strip(),
+            "media_type": media_type, "review_only": review_only,
             "search_status": search_status, "search_provider": search_provider,
         },
     )
@@ -223,6 +232,7 @@ async def title_search(
     barcode_supplement: str = "",
     issn_hint: str = "",
     for_scan: bool = False,
+    review: bool = False,
     library_id: int | None = None,
     tags: str = "",
     reading_status: str = "",
@@ -230,6 +240,10 @@ async def title_search(
 ):
     """Unified title search — routes to the right backend based on media type."""
     media_type = canonical_media_type(media_type)
+    if media_type in MUSIC_MEDIA_TYPES or (review and media_type not in TITLE_SEARCH_MEDIA_TYPES):
+        # Release and issue searches have their own workflows. Never send
+        # a music title to a book provider or lose a magazine supplement.
+        raise HTTPException(400, i18n.gettext("Unrecognised media type — pick one and try again"))
     if media_type == "magazine":
         return await magazines.magazine_search_results(
             request, q=q, location_id=location_id, mode=mode,
@@ -239,10 +253,13 @@ async def title_search(
         )
     if not q.strip():
         return HTMLResponse("")
-    if media_type == "video_game":
-        return await _game_search_results(request, q, platform)
+    # Quick-add files owned items and the game route always files a physical
+    # game. For other destinations, let the editor review the manual form.
+    review_only = review or mode == "wishlist" or media_type == "digital_game"
+    if media_type in ("video_game", "digital_game"):
+        return await _game_search_results(request, q, platform, media_type=media_type, review_only=review_only)
     if media_type == "dvd":
-        return await _dvd_search_results(request, q)
+        return await _dvd_search_results(request, q, review_only=review_only)
     # The `auto` guard. `scan.html`'s hx-include carries #media-type here, so once
     # Auto is in that picker this route receives `auto` — and there is no
     # barcode on this path, so `auto` has nothing to mean. Resolve it (and any
@@ -250,7 +267,7 @@ async def title_search(
     # fragment's hidden field carries something the add route will accept.
     if not items_common.is_valid_media_type(media_type):
         media_type = "book"
-    return await _book_search_results(request, q, media_type)
+    return await _book_search_results(request, q, media_type, review_only=review_only)
 
 @router.get("/books/search")
 async def search_books(
@@ -262,7 +279,7 @@ async def search_books(
     return await _book_search_results(request, q, media_type)
 
 
-async def _book_search_results(request, q, media_type):
+async def _book_search_results(request, q, media_type, *, review_only=False):
     """Search Open Library for books by title. Returns HTMX fragment."""
     templates = request.app.state.templates
     if not q.strip():
@@ -278,13 +295,14 @@ async def _book_search_results(request, q, media_type):
         result = await openlibrary.search_books(q.strip(), client, limit=10, lang=search_lang)
         results = result.payload or []
 
-    search_status = scan_outcome.not_found_status(result)
+    search_status = _title_search_status(result)
     search_provider = scan_outcome.provider_label(result)
 
     return templates.TemplateResponse(
         request, "fragments/book_search_results.html",
         {
             "results": results, "media_type": media_type, "query": q.strip(),
+            "review_only": review_only,
             "search_status": search_status, "search_provider": search_provider,
         },
     )
@@ -443,7 +461,7 @@ async def search_dvds(
     return await _dvd_search_results(request, q)
 
 
-async def _dvd_search_results(request, q):
+async def _dvd_search_results(request, q, *, review_only=False):
     """Search TMDb for movies by title. Returns HTMX fragment."""
     templates = request.app.state.templates
     if not q.strip():
@@ -462,12 +480,13 @@ async def _dvd_search_results(request, q):
         result = await tmdb.search_movies(q.strip(), tmdb_key, client, limit=10)
 
     results = result.payload or []
-    search_status = scan_outcome.not_found_status(result)
+    search_status = _title_search_status(result)
     search_provider = scan_outcome.provider_label(result)
     return templates.TemplateResponse(
         request, "fragments/dvd_search_results.html",
         {
             "results": results, "query": q.strip(),
+            "review_only": review_only,
             "search_status": search_status, "search_provider": search_provider,
         },
     )

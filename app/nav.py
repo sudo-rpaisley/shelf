@@ -34,6 +34,8 @@ NAV_TABS = [
     {"key": "series", "label": N_("Series"), "path": "/series", "group": "primary"},
     {"key": "discover", "label": N_("Discover"), "path": "/discover", "group": "primary",
      "requires": "hardcover"},
+    {"key": "add", "label": N_("Review before adding"), "path": "/add", "group": "add",
+     "roles": ("admin", "editor")},
     {"key": "scan", "label": N_("Scan"), "path": "/scan", "group": "add",
      "roles": ("admin", "editor")},
     {"key": "intake", "label": N_("Intake"), "path": "/intake", "group": "add",

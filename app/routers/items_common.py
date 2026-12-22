@@ -27,7 +27,7 @@ from fastapi import HTTPException, Request
 
 from app import i18n
 from app.config import HTTP_TIMEOUT, MEDIA_TYPES
-from app.database import get_db, get_setting
+from app.database import get_db, get_game_platforms, get_setting
 from app.i18n import N_
 from app.services import audnexus, covers, detect, metadata_lookup, openlibrary, provider_result
 from app.services import cover_queue
@@ -573,9 +573,10 @@ async def _scan_upc(request: Request, templates, upc_code: str, media_type: str,
         return templates.TemplateResponse(
             request, "fragments/scan_result.html",
             {"status": "not_found", "isbn": upc_norm, "media_type": media_type,
+             "mode": mode, "manual_prefill": {"location_id": location_id, "platform": platform},
              "message": i18n.gettext("Not found — add manually below"), "preview_cover": None,
              "enrich_status": scan_outcome.not_found_status(product_result),
-             "locations": _manual_form_locations()},
+             **_manual_form_options(media_type)},
         )
 
     # Do NOT combine the found product into this enrichment state: found-wins
@@ -719,9 +720,10 @@ async def _scan_upc_game(request: Request, templates, upc_norm: str, product: di
         return templates.TemplateResponse(
             request, "fragments/scan_result.html",
             {"status": "not_found", "isbn": upc_norm, "media_type": "video_game",
+             "mode": mode, "manual_prefill": {"location_id": location_id, "platform": platform},
              "message": i18n.gettext("Not found — add manually below"), "preview_cover": None,
              "enrich_status": scan_outcome.not_found_status(product_result),
-             "locations": _manual_form_locations()},
+             **_manual_form_options("video_game")},
         )
 
     # Step 2: Search IGDB for metadata using that title
@@ -844,7 +846,14 @@ async def _scan_upc_game(request: Request, templates, upc_norm: str, product: di
     return resp
 
 
-def _manual_form_locations():
-    """Location options only for scan_result's not_found/manual-add form (#19)."""
+def _manual_form_options(media_type):
+    """Match the Scan pickers, including administrator-defined platforms."""
     with get_db() as db:
-        return db.execute("SELECT id, name FROM locations ORDER BY sort_order, name").fetchall()
+        return {
+            "locations": db.execute("SELECT id, name FROM locations ORDER BY sort_order, name").fetchall(),
+            "game_platforms": get_game_platforms(db) if media_type in ("video_game", "digital_game") else {},
+        }
+
+
+def _manual_form_locations():
+    return _manual_form_options("magazine")["locations"]

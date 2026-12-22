@@ -329,11 +329,13 @@ async def _search(
     # unexpected body shape would otherwise reach `items_catalog.search_books`
     # as the very HTTP 500 the transport handler above was added to close.
     try:
-        docs = resp.json().get("docs", [])
+        docs = resp.json()["docs"]
+        if not isinstance(docs, list):
+            return provider_result.no_match("openlibrary", status=resp.status_code, unreadable=True)
         results = []
         for doc in docs:
             title = doc.get("title")
-            if not title:
+            if not isinstance(title, str) or not title.strip():
                 continue
             # Prefer the best-matching edition's ISBNs (language-aware), then
             # fall back to the work-wide pool
@@ -367,8 +369,8 @@ async def _search(
                 "page_count": doc.get("number_of_pages_median"),
             })
         if not results:
-            return provider_result.no_match("openlibrary", status=resp.status_code)
+            return provider_result.no_match("openlibrary", status=resp.status_code, unreadable=bool(docs))
         return provider_result.found("openlibrary", results, status=resp.status_code)
     except Exception:
         logger.debug("Open Library search body unreadable for %r", params, exc_info=True)
-        return provider_result.no_match("openlibrary", status=resp.status_code)
+        return provider_result.no_match("openlibrary", status=resp.status_code, unreadable=True)

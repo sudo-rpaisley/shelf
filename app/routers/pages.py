@@ -9,7 +9,7 @@ from app.auth import require_role
 from app.config import MEDIA_FAMILIES, MUSIC_MEDIA_TYPES
 from app.features import require_feature
 from app.config import (
-    MEDIA_TYPES, DEFAULT_PAGE_SIZE, MAX_PAGE, BOOK_MEDIA_TYPES, STATUS_MEDIA_TYPES,
+    MEDIA_TYPES, DEFAULT_PAGE_SIZE, MAX_PAGE, BOOK_MEDIA_TYPES, STATUS_MEDIA_TYPES, TITLE_SEARCH_MEDIA_TYPES,
     status_labels, READ_LABELS, WATCH_LABELS, PLAY_LABELS,
 )
 from app.services.synopsis import SYNOPSIS_MEDIA_TYPES
@@ -212,6 +212,23 @@ async def discover(request: Request, _=Depends(require_catalogue_role("viewer"))
     )
 
 
+@router.get("/add")
+async def add_page(request: Request, mode: str = "add", _=Depends(require_catalogue_role("editor"))):
+    """Review before adding. Only an explicit Search leaves this page for metadata."""
+    with get_db() as db:
+        locations = db.execute("SELECT * FROM locations ORDER BY sort_order, name").fetchall()
+        platforms = get_game_platforms(db)
+    return request.app.state.templates.TemplateResponse(
+        request, "add.html", {
+            "mode": "wishlist" if mode == "wishlist" else "add",
+            "media_types": MEDIA_TYPES, "locations": locations, "game_platforms": platforms,
+            "searchable_types": TITLE_SEARCH_MEDIA_TYPES,
+            "status_label_sets": _status_label_sets(),
+            "intake_available": any(t["key"] == "intake" for t in nav.visible_tabs(request.state.user)),
+        },
+    )
+
+
 @router.get("/scan")
 async def scan(
     request: Request,
@@ -270,6 +287,7 @@ async def scan(
         {"media_types": MEDIA_TYPES, "game_platforms": game_platforms,
          "locations": locations, "location_nodes": location_nodes, "borrowers": borrowers,
          "manual_open": add == "manual", "manual_prefill": manual_prefill,
+         "music_media_types": MUSIC_MEDIA_TYPES,
          "off_scan_modes": features.disabled_scan_modes(),
          "seed_mode": seed_mode, "seed_code": seed_code,
          "status_label_sets": _status_label_sets()},

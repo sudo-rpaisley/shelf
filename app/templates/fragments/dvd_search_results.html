@@ -1,10 +1,11 @@
 {% if results %}
+{% from 'fragments/add_review.html' import review with context %}
 <div class="space-y-2">
     {% for movie in results %}
     <div class="bg-shelf-bg rounded-lg border border-shelf-border p-3 flex items-center gap-4">
-        {% if movie.cover_url %}
+        {% if movie.cover_url and not review_only %}
         <img src="{{ movie.cover_url }}" class="w-12 h-16 object-cover rounded-sm shrink-0" alt="">
-        {% else %}
+        {% elif not review_only %}
         <div class="w-12 h-16 bg-shelf-hover rounded-sm flex items-center justify-center text-shelf-muted text-xs shrink-0">?</div>
         {% endif %}
         <div class="flex-1 min-w-0">
@@ -13,7 +14,9 @@
                 {% if movie.publish_year %}{{ movie.publish_year }}{% endif %}
                 {% if movie.description %} &middot; {{ movie.description[:80] }}{% if movie.description|length > 80 %}...{% endif %}{% endif %}
             </p>
+            {{ review(movie, 'dvd') }}
         </div>
+        {% if not review_only %}
         <form hx-post="/api/dvds/add" hx-target="#scan-results" hx-swap="afterbegin"
               data-after-request="clear-title-search">
             <input type="hidden" name="tmdb_id" value="{{ movie.tmdb_id }}">
@@ -29,6 +32,7 @@
                 {{ _('Add') }}
             </button>
         </form>
+        {% endif %}
     </div>
     {% endfor %}
 </div>

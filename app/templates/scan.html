@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% set mount = request.scope.get('root_path', '').rstrip('/') %}
 {% block title %}{{ _('Scan') }} — Shelf{% endblock %}
 {% block head %}
 <script src="/static/vendor/html5-qrcode-2.3.8.min.js"></script>
@@ -12,7 +13,7 @@
     <!-- Mode Switcher -->
     <div class="flex flex-wrap gap-2 mb-4">
         <template x-for="m in modes" :key="m.id">
-            <button @click="setMode(m.id)" type="button" data-shelf-fill-lock
+            <button @click="setMode(m.id)" type="button" data-shelf-fill-lock data-scan-mode
                     :class="mode === m.id
                         ? 'bg-shelf-accent text-white border-shelf-accent'
                         : 'bg-shelf-card text-shelf-muted border-shelf-border hover:text-shelf-text hover:border-shelf-accent/50'"
@@ -24,7 +25,11 @@
 
     <!-- Mode heading + description -->
     <h1 class="text-2xl font-bold mb-1" x-text="modeConfig.heading"></h1>
-    <p class="text-sm text-shelf-muted mb-6" x-text="modeConfig.description"></p>
+    <p class="text-sm text-shelf-muted mb-2" x-text="modeConfig.description"></p>
+    <div class="mb-6" x-cloak x-show="mode === 'add' || mode === 'wishlist'">
+        <a x-show="mode === 'add'" href="{{ mount }}/add" class="text-sm text-shelf-accent2 underline">{{ _('Review before adding') }}</a>
+        <a x-show="mode === 'wishlist'" href="{{ mount }}/add?mode=wishlist" class="text-sm text-shelf-accent2 underline">{{ _('Review before adding') }}</a>
+    </div>
 
     <!-- Inventory: the audit strip. Outside the scan form, so it adds no field
          to it (G116). scan.js fills it with htmx.ajax and syncs auditId from
@@ -122,7 +127,7 @@
                            the routes normalise it away before any save. #}
                         <option value="auto">{{ _('Auto &mdash; detect from the barcode') }}</option>
                         {% for key, label in media_types.items() %}
-                        <option value="{{ key }}">{{ _(label) }}</option>
+                        <option value="{{ key }}"{% if key in music_media_types %} data-music{% endif %}>{{ _(label) }}</option>
                         {% endfor %}
                     </select>
                 </div>
@@ -156,7 +161,7 @@
                    hides it — scan.js rebuilds FormData from the live form, so
                    a hidden picker still submits whatever it last held. Leaving
                    it hidden meant filing a wrong platform invisibly. #}
-                <div x-show="(mode === 'add' || mode === 'wishlist') && (mediaType === 'video_game' || mediaType === 'auto')" x-transition style="display:none">
+                <div x-show="(mode === 'add' || mode === 'wishlist') && (mediaType === 'video_game' || mediaType === 'digital_game' || mediaType === 'auto')" x-transition style="display:none">
                     <label for="platform" class="block text-sm font-medium text-shelf-muted mb-1">{{ _('Platform') }}</label>
                     <select id="platform" name="platform"
                             x-model="platform" @change="persistPlatform()"
@@ -238,23 +243,31 @@
     <!-- Title Search (add/wishlist only) -->
     <div x-show="mode === 'add' || mode === 'wishlist'" x-transition class="mb-6" style="display:none">
         <div class="bg-shelf-card rounded-xl border border-shelf-border p-6">
+            <div id="scan-music" hidden>
+                {% if feature_on('music') %}<a id="scan-add-music" x-show="mode === 'add'" x-cloak href="{{ mount }}/music/add" class="text-sm text-shelf-accent2 underline">{{ _('Add music') }}</a>{% endif %}
+                <button type="button" x-show="mode === 'wishlist'" x-cloak data-manual-add :data-manual-add-type="mediaType"
+                        class="text-sm text-shelf-accent2 underline">{{ _('Add to Wishlist') }}</button>
+            </div>
+            <div id="scan-title-search">
             <h2 class="text-lg font-semibold mb-3">{{ _('Search by Title') }}</h2>
-            <p x-show="mediaType === 'video_game'" class="text-xs text-shelf-muted mb-4" style="display:none">{{ _('For cartridges or games without a barcode — search IGDB by name and platform.') }}</p>
+            <p x-show="mediaType === 'video_game' || mediaType === 'digital_game'" class="text-xs text-shelf-muted mb-4" style="display:none">{{ _('For cartridges or games without a barcode — search IGDB by name and platform.') }}</p>
             <p x-show="mediaType === 'dvd'" class="text-xs text-shelf-muted mb-4" style="display:none">{{ _('Search TMDb for movies by title.') }}</p>
             {# Was true under Auto, which asserted a book search under a
                setting that means "I don't know". Auto gets its own arm. #}
-            <p x-show="mediaType !== 'video_game' && mediaType !== 'dvd' && mediaType !== 'auto'" class="text-xs text-shelf-muted mb-4">{{ _('Search Open Library for books by title, author, or keyword.') }}</p>
+            <p x-show="mediaType !== 'video_game' && mediaType !== 'digital_game' && mediaType !== 'dvd' && mediaType !== 'auto' && mediaType !== 'magazine'" class="text-xs text-shelf-muted mb-4">{{ _('Search Open Library for books by title, author, or keyword.') }}</p>
             <p x-show="mediaType === 'auto'" class="text-xs text-shelf-muted mb-4" style="display:none">{{ _('Title search has no barcode to detect from, so it searches books. Pick a media type above to search TMDb or IGDB instead.') }}</p>
             <div class="flex gap-3">
                 <input type="text" id="title-search-input"
                        :placeholder="titlePlaceholder"
-                       class="flex-1 bg-shelf-bg border border-shelf-border rounded-lg px-3 py-2.5 text-shelf-text focus:ring-2 focus:ring-shelf-accent focus:border-transparent outline-hidden placeholder-shelf-muted/50"
-                       hx-get="/api/title-search" hx-trigger="keyup changed delay:400ms"
+                       class="flex-1 min-w-0 bg-shelf-bg border border-shelf-border rounded-lg px-3 py-2.5 text-shelf-text focus:ring-2 focus:ring-shelf-accent focus:border-transparent outline-hidden placeholder-shelf-muted/50"
+                       hx-get="/api/title-search" hx-trigger="keyup changed delay:400ms, shelf-search"
                        hx-target="#title-search-results" hx-swap="innerHTML"
-                       hx-include="#platform, #location, #media-type"
+                       hx-include="#platform, #location, #media-type, #scan-mode"
                        name="q">
+                <button type="button" id="scan-title-submit" class="px-3 py-2 bg-shelf-hover rounded-lg text-sm">{{ _('Search') }}</button>
             </div>
-            <div id="title-search-results" class="mt-4"></div>
+            <div id="title-search-results" data-failure="{{ _('Could not load results.') }}" aria-live="polite" class="mt-4"></div>
+            </div>
         </div>
     </div>
 
@@ -283,6 +296,8 @@
                    component is mounted by every not_found card, and several
                    can sit on this page at once. #}
                 <div x-data="manualAddForm" data-manual-host="panel"
+                     data-replace="{{ _('Replace the catalogue details in your draft?') }}"
+                     data-replace-code="{{ _('Replace the barcode in your draft?') }}"
                      data-creator-labels='{{ translated_creator_labels() | tojson }}'>
                     {% set manual_host = 'panel' %}
                     {% include "fragments/manual_add_form.html" with context %}
@@ -303,5 +318,6 @@
 <script src="/static/js/scanner-engine.js"></script>
 <script src="/static/js/shelf-fill-flow.js"></script>
 <script src="/static/js/scan.js"></script>
+<script src="{{ mount }}/static/js/add.js"></script>
 <script src="/static/js/tag-suggest.js"></script>
 {% endblock %}

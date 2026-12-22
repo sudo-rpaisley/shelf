@@ -17,9 +17,9 @@ pytestmark = pytest.mark.e2e
 
 # Mirrors app.nav.HIDEABLE_KEYS — kept literal here so a change to that set
 # is a visible diff in this test rather than a silent behavior change.
-HIDEABLE_KEYS = ("series", "discover", "scan", "intake", "music", "store", "stats", "logs")
+HIDEABLE_KEYS = ("series", "discover", "add", "scan", "intake", "music", "store", "stats", "logs")
 ALL_NAV_KEYS = (
-    "home", "browse", "series", "discover", "scan", "intake", "music", "store",
+    "home", "browse", "series", "discover", "add", "scan", "intake", "music", "store",
     "stats", "settings", "logs",
 )
 
@@ -76,7 +76,7 @@ def test_unconfigured_instance_groups_secondary_destinations(live_server, nav_pa
 
     # Secondary destinations still exist in the desktop DOM, but stay inside
     # Add / More until their disclosure is opened.
-    for key in ("scan", "music", "store", "stats"):
+    for key in ("add", "scan", "music", "store", "stats"):
         expect(nav_page.locator(f'[data-nav-tab="{key}"]')).to_have_count(1)
         expect(nav_page.locator(f'[data-nav-tab="{key}"]')).to_be_hidden()
 

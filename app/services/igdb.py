@@ -179,7 +179,7 @@ async def search_games(
 
     Returns a `ProviderResult` (`provider="igdb"`) whose **payload is a list**
     of dicts with: igdb_id, title, platform_names, publish_year, publisher,
-    cover_url, summary. It stays a list rather than becoming a single dict —
+    developer, cover_url, summary. It stays a list rather than becoming a single dict —
     the router unwraps `[0]` itself (GOTCHAS G45).
 
     A non-`found` token result is returned **as it stands**, so a rejected
@@ -200,7 +200,7 @@ async def search_games(
     parts = [
         f'search "{_escape(title)}"',
         "fields name, platforms.name, first_release_date, involved_companies.company.name, "
-        "involved_companies.publisher, cover.image_id, summary, franchises.name",
+        "involved_companies.publisher, involved_companies.developer, cover.image_id, summary, franchises.name",
     ]
     if platform and platform in PLATFORM_IDS:
         parts.append(f"where platforms = ({PLATFORM_IDS[platform]})")
@@ -219,11 +219,15 @@ async def search_games(
         if classified is not None:
             return classified
 
+        games = resp.json()
+        if not isinstance(games, list):
+            return provider_result.no_match("igdb", status=resp.status_code, unreadable=True)
         results = []
-        for game in resp.json():
-            results.append(_parse_game(game))
+        for game in games:
+            if isinstance(game.get("name"), str) and game["name"].strip():
+                results.append(_parse_game(game))
         if not results:
-            return provider_result.no_match("igdb", status=resp.status_code)
+            return provider_result.no_match("igdb", status=resp.status_code, unreadable=bool(games))
         return provider_result.found("igdb", results, status=resp.status_code)
     except Exception:
         logger.debug("IGDB search error", exc_info=True)

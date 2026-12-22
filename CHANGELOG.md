@@ -16,6 +16,9 @@ release attestation validates this candidate.
 
 ### Added
 
+- Open **Add** from Browse to search, scan a barcode into a draft, or enter
+  details by hand. Review and correct the fields before saving to your
+  collection or wishlist. A failed validation keeps the form and chosen file.
 - Home shows up to 24 recently added items in one row. Use the arrows or
   scroll to move along it. **View all** opens Browse in the same order, with
   individual editions and issues listed separately.

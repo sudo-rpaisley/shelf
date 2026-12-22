@@ -1,0 +1,11 @@
+{# Only fields the manual writer understands. Provider IDs, URLs and artwork
+   never become hidden inputs on the review form. #}
+{% macro review(candidate, kind) %}
+<button type="button" data-review-add data-review-type="{{ kind }}"
+        data-title="{{ candidate.title or '' }}" data-authors="{{ candidate.authors or candidate.developer or '' }}"
+        data-isbn="{{ candidate.isbn or '' }}" data-publisher="{{ candidate.publisher or '' }}"
+        data-year="{{ candidate.publish_year or '' }}" data-series="{{ candidate.series_name or '' }}"
+        class="mt-2 px-3 py-1.5 rounded-lg border border-shelf-border text-xs text-shelf-accent2 hover:bg-shelf-hover">
+    {{ _('Review') }} <span class="sr-only">{{ candidate.title }}</span>
+</button>
+{% endmacro %}

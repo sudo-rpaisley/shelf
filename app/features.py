@@ -396,7 +396,7 @@ PROFILES: dict[str, tuple[str, str]] = {
 
 # NAV_TABS keys that belong to no feature and are always available.
 CORE_NAV_TABS = frozenset({
-    "home", "browse", "scan", "my_list", "collections", "locations", "trash", "settings", "logs",
+    "home", "browse", "add", "scan", "my_list", "collections", "locations", "trash", "settings", "logs",
 })
 
 

@@ -454,6 +454,9 @@ document.addEventListener('alpine:init', function () {
         var rootEl = null;
         var isPanel = false;
         var creatorLabels = {};
+        var copyRequest = 0;
+        var suggestedIsbn = '';
+        var mount = '';
 
         // The panel's opening media type. A nested Alpine component shadows
         // the parent's state name and inherits nothing from it, so reading
@@ -492,6 +495,22 @@ document.addEventListener('alpine:init', function () {
             init() {
                 var self = this;
                 rootEl = this.$el;
+                mount = rootEl.dataset.mount || '';
+
+                // A delayed copy must not replace a newer edit, choice or save.
+                function cancelCopy() {
+                    ++copyRequest;
+                    clearTimeout(self.searchTimer);
+                    self.suggestions = [];
+                    self.copyError = '';
+                }
+                rootEl.addEventListener('input', cancelCopy, true);
+                rootEl.addEventListener('submit', cancelCopy, true);
+                // Only the picker input is a lookup. The suggestion buttons
+                // still accept Enter, and the Save button still submits.
+                rootEl.querySelector('[data-copy-query]').addEventListener('keydown', e => {
+                    if (e.key === 'Enter') e.preventDefault();
+                });
 
                 // Everything below is panel-only, and the gate is not
                 // decoration: this same component is mounted by every
@@ -517,12 +536,33 @@ document.addEventListener('alpine:init', function () {
                 // binding before that settles; keep the two in step here.
                 if (sel) sel.value = this.mediaType;
 
+                var form = rootEl.querySelector('form[hx-post$="/api/items/manual"]');
+                var fields = form.elements;
+                fields.isbn.addEventListener('input', () => { suggestedIsbn = ''; });
+                form.addEventListener('reset', () => {
+                    cancelCopy();
+                    suggestedIsbn = self.copiedFrom = self.copyQuery = '';
+                });
                 window.addEventListener('shelf:manual-add', function (e) {
                     var d = (e && e.detail) ? e.detail : {};
-                    var title = rootEl.querySelector('[name="title"]');
-                    if (title) title.value = d.title || '';
+                    var names = ['title', 'authors', 'publisher', 'publish_year', 'series_name'];
+                    if (names.some(name => fields[name].value) && !window.confirm(rootEl.dataset.replace)) return;
+                    if (fields.isbn.value && fields.isbn.value !== suggestedIsbn && d.isbn &&
+                        fields.isbn.value !== d.isbn && !window.confirm(rootEl.dataset.replaceCode)) return;
+                    cancelCopy();
+                    self.copiedFrom = self.copyQuery = '';
+                    names.forEach(name => { fields[name].value = d[name] || ''; });
+                    // A work without an ISBN must not inherit an earlier
+                    // result's edition. Keep a separately scanned barcode.
+                    if (fields.isbn.value === suggestedIsbn || (d.isbn && d.isbn !== fields.isbn.value)) {
+                        suggestedIsbn = fields.isbn.value = d.isbn || '';
+                    }
+                    if (d.location_id && !fields.location_id.value) fields.location_id.value = d.location_id;
+                    if (d.platform !== undefined && fields.platform) fields.platform.value = d.platform;
                     if (d.media_type) self.setMediaType(d.media_type);
-                    if (title) title.focus();
+                    form.querySelector('[data-add-error]').hidden = true;
+                    rootEl.dispatchEvent(new Event('shelf:reviewed'));
+                    self.$nextTick(() => fields.title.focus());
                 });
             },
 
@@ -554,28 +594,32 @@ document.addEventListener('alpine:init', function () {
             },
             search(q) {
                 var self = this;
-                fetch('/api/items/suggest?q=' + encodeURIComponent(q), {
+                var request = ++copyRequest;
+                fetch(mount + '/api/items/suggest?q=' + encodeURIComponent(q), {
                     headers: { 'X-CSRF-Token': window.csrfToken() }
                 })
                     .then(r => r.json())
-                    .then(d => { self.suggestions = Array.isArray(d) ? d : []; })
-                    .catch(() => { self.suggestions = []; });
+                    .then(d => { if (request === copyRequest) self.suggestions = Array.isArray(d) ? d : []; })
+                    .catch(() => { if (request === copyRequest) self.suggestions = []; });
             },
             pick(s) {
                 var self = this;
+                var request = ++copyRequest;
                 this.suggestions = [];
                 this.copyQuery = '';
                 this.copyError = '';
-                fetch('/api/items/' + s.id + '/copy-template', {
+                fetch(mount + '/api/items/' + s.id + '/copy-template', {
                     headers: { 'X-CSRF-Token': window.csrfToken() }
                 })
                     .then(r => r.json())
                     .then(d => {
+                        if (request !== copyRequest) return;
                         if (!d || d.error) { self.copyError = t('Could not copy from that item.'); return; }
                         self.applyTemplate(d);
                         self.copiedFrom = s.title;
+                        rootEl.dispatchEvent(new Event('shelf:copied'));
                     })
-                    .catch(() => { self.copyError = t('Could not copy from that item.'); });
+                    .catch(() => { if (request === copyRequest) self.copyError = t('Could not copy from that item.'); });
             },
             applyTemplate(d) {
                 var root = rootEl;
