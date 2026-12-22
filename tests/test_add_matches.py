@@ -142,14 +142,18 @@ def test_trash_choice_respects_both_ownership_and_private_wishlist(
     'title', 'mode', 'format', 'no barcode', 'file', 'account', 'expiry', 'malformed', 'edited', 'restored', 'moved code',
 ])
 def test_changed_decision_cannot_insert_restore_or_promote(
-        db, editor_client, admin_client, monkeypatch, change):
+        db, editor_client, editor_user, request, monkeypatch, change):
+    download = AsyncMock(side_effect=AssertionError('A stale decision must stop before cover lookup'))
+    monkeypatch.setattr(covers, 'download_cover', download)
     item = _insert_item(db, isbn=ISBN, title='Exact match', owned=0, wishlisted=True)
     item_write.trash_item(db, item)
     db.commit()
     clock = SimpleNamespace(time=lambda: 100)
     monkeypatch.setattr(manual_matches, 'time', clock)
     fields = {'image': b'image A'}
-    choice = prompt(submit(editor_client, **fields))
+    question = submit(editor_client, **fields)
+    choice = prompt(question)
+    assert question.context['request'].state.user['id'] == editor_user['id']
     if change == 'title':
         fields['title'] = 'Different draft'
     elif change == 'mode':
@@ -172,9 +176,15 @@ def test_changed_decision_cannot_insert_restore_or_promote(
         db.execute('UPDATE items SET isbn=NULL WHERE id=?', (item,))
     db.commit()
     before = snapshot(db)
-    result = submit(admin_client if change == 'account' else editor_client, choice, **fields)
+    # Both authenticated fixtures use the same client. Sign in as the
+    # second user only after the first user has received the question.
+    client = request.getfixturevalue('admin_client') if change == 'account' else editor_client
+    result = submit(client, choice, **fields)
+    if change == 'account':
+        assert result.context['request'].state.user['id'] != editor_user['id']
     assert result.context['status'] == 'error' and 'changed or expired' in result.text
     assert snapshot(db) == before
+    download.assert_not_called()
 
 
 @pytest.mark.parametrize('collision', ['hidden live', 'hidden trash', 'legacy trash', 'both', 'aliases'])
