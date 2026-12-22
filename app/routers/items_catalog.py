@@ -17,11 +17,12 @@ from fastapi.responses import HTMLResponse
 from app import i18n
 from app.config import HTTP_TIMEOUT, MEDIA_TYPES, MUSIC_MEDIA_TYPES, TITLE_SEARCH_MEDIA_TYPES, canonical_media_type
 from app.database import get_db, get_game_platforms, get_setting
-from app.routers import items_common, magazines
+from app.routers import add_values, items_common, magazines
 from app.services import audnexus, covers, igdb, item_write, openlibrary, restore_report, scan_outcome, tmdb
 from app.services import tags as tags_svc
 from app.services import isbn as isbn_svc
-from app.services.catalogue_security import require_catalogue_role, require_item_role, require_library_role
+from app.services.catalogue_security import recheck_writer, require_add_library, require_catalogue_role, require_item_role
+from app.services.libraries import DEFAULT_LIBRARY_ID
 from app.services.item_write import ItemValueError, insert_item, update_item_fields, validated_location_id
 
 logger = logging.getLogger(__name__)
@@ -37,9 +38,10 @@ def _title_search_status(result):
     return scan_outcome.not_found_status(result)
 
 
-def _destination(db, location_id, library_id):
+def _destination(db, location_id, library_id, reading_status):
     """Advisory refusal before provider work; the insert rechecks under lock."""
-    require_library_role(db, library_id if library_id is not None else 1, "editor")
+    require_add_library(db, DEFAULT_LIBRARY_ID if library_id is None else library_id)
+    item_write.validate_item_fields(db, {'reading_status': reading_status})
     return validated_location_id(db, location_id)
 
 
@@ -105,7 +107,7 @@ async def add_game_from_search(
     with get_db() as db:
         valid_platforms = get_game_platforms(db)
         try:
-            location_id = _destination(db, location_id, library_id)
+            location_id = _destination(db, location_id, library_id, reading_status)
         except ItemValueError as exc:
             return templates.TemplateResponse(
                 request, "fragments/scan_result.html",
@@ -129,7 +131,7 @@ async def add_game_from_search(
     async with httpx.AsyncClient(timeout=HTTP_TIMEOUT) as client:
         metadata = await igdb.lookup_game(igdb_id, client_id, client_secret, client)
 
-    if not metadata:
+    if not metadata or not str(metadata.get('title') or '').strip():
         return templates.TemplateResponse(
             request, "fragments/scan_result.html",
             {"status": "error", "isbn": "", "message": i18n.gettext("Failed to fetch game details from IGDB")},
@@ -151,7 +153,8 @@ async def add_game_from_search(
     value_error = None
     with get_db() as db:
         db.execute("BEGIN IMMEDIATE")
-        require_library_role(db, library_id if library_id is not None else 1, "editor")
+        recheck_writer(db)
+        require_add_library(db, DEFAULT_LIBRARY_ID if library_id is None else library_id)
         existing = db.execute(
             "SELECT id, title FROM items_live WHERE title = ? AND media_type = 'video_game' AND platform IS ?",
             (metadata["title"], platform_val),
@@ -330,8 +333,7 @@ async def add_book_from_search(
              "message": i18n.gettext("Unrecognised media type — pick one and try again")},
         )
     # Check digit before the lookup, as `/api/scan`'s add branch does (#54).
-    isbn13 = isbn_svc.to_isbn13(isbn.strip())
-    pair = isbn_svc.canonical_isbn_pair(isbn13) if isbn13 else None
+    pair = isbn_svc.canonical_isbn_pair(isbn)
     if pair is None:
         return templates.TemplateResponse(
             request, "fragments/scan_result.html",
@@ -342,8 +344,9 @@ async def add_book_from_search(
     # Check duplicate, and refuse a stale location before the lookup too.
     location_error = None
     with get_db() as db, item_write._write_scope(db):
+        recheck_writer(db)
         try:
-            location_id = _destination(db, location_id, library_id)
+            location_id = _destination(db, location_id, library_id, reading_status)
         except ItemValueError as e:
             location_error = str(e)
         types = items_common.media_type_candidates(media_type)
@@ -376,7 +379,7 @@ async def add_book_from_search(
             isbn13, hc_token, client, google_api_key=google_api_key
         )
 
-        if not metadata:
+        if not metadata or not str(metadata.get('title') or '').strip():
             items_common._log_scan(isbn13, media_type, "not_found")
             return templates.TemplateResponse(
                 request, "fragments/scan_result.html",
@@ -384,10 +387,11 @@ async def add_book_from_search(
             )
 
         try:
-            with tags_svc.default_tags(tags), \
-                 item_write.default_reading_status(reading_status):
+            with get_db() as db, item_write._write_scope(db), tags_svc.default_tags(tags), \
+                  item_write.default_reading_status(reading_status):
                 item_id = items_common._save_item(metadata, isbn13, media_type, location_id, source, hc_ids,
-                                                  library_id=library_id)
+                                                  library_id=DEFAULT_LIBRARY_ID if library_id is None else library_id, db=db)
+                cover_bindings = items_common.authorize_item_targets(db, [item_id])
         except sqlite3.IntegrityError:
             # A rival add (this same route, or a scan of the same ISBN) can
             # win the insert during this request's own metadata lookup — the
@@ -395,6 +399,8 @@ async def add_book_from_search(
             # lookup starts. Re-run it rather than let the UNIQUE violation
             # reach the caller as a 500 (F-BUG-1).
             with get_db() as db, item_write._write_scope(db):
+                recheck_writer(db)
+                require_add_library(db, DEFAULT_LIBRARY_ID if library_id is None else library_id)
                 existing = db.execute(
                     f"SELECT id, title FROM items_live WHERE isbn = ? AND media_type IN ({','.join('?' for _ in types)})",
                     (isbn13, *types),
@@ -416,8 +422,6 @@ async def add_book_from_search(
                 {"status": "error", "isbn": isbn13, "message": str(e)},
             )
 
-        with get_db() as db, item_write._write_scope(db):
-            cover_bindings = items_common.authorize_item_targets(db, [item_id])
         # Cover kept: skip the download entirely on a restored row that
         # already has one — a skipped download is also a skipped outbound
         # call for a cover we would then discard (claude-R8).
@@ -515,20 +519,10 @@ async def add_dvd_from_search(
             {"status": "error", "isbn": "", "message": i18n.gettext("Title is required")},
         )
 
-    publish_year = (publish_year or "").strip()
-    if publish_year:
-        if not publish_year.isdigit():
-            return templates.TemplateResponse(
-                request, "fragments/scan_result.html",
-                {"status": "error", "isbn": "", "message": i18n.gettext("Invalid publish year")},
-            )
-        year = int(publish_year)
-    else:
-        year = None
-
     with get_db() as db:
         try:
-            location_id = _destination(db, location_id, library_id)
+            year = add_values.year(publish_year)
+            location_id = _destination(db, location_id, library_id, reading_status)
         except ItemValueError as exc:
             return templates.TemplateResponse(
                 request, "fragments/scan_result.html",
@@ -566,7 +560,8 @@ async def add_dvd_from_search(
     value_error = None
     with get_db() as db:
         db.execute("BEGIN IMMEDIATE")
-        require_library_role(db, library_id if library_id is not None else 1, "editor")
+        recheck_writer(db)
+        require_add_library(db, DEFAULT_LIBRARY_ID if library_id is None else library_id)
         existing = db.execute(
             "SELECT id, title FROM items_live WHERE title = ? AND media_type = 'dvd'",
             (title,),

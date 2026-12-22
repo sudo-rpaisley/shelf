@@ -23,7 +23,7 @@ from app.services import isbn as isbn_svc
 from app.services import lists
 from app.services import restore_report
 from app.services.item_write import ItemValueError, insert_item, update_item_fields
-from app.services.catalogue_security import require_item_role, require_catalogue_role as require_role
+from app.services.catalogue_security import recheck_writer, require_item_role, require_catalogue_role as require_role
 from app.routers import item_barcode_edit, user_state_items
 
 logger = logging.getLogger(__name__)
@@ -114,6 +114,7 @@ def _existing_row_result(raw, isbn13, *, user_id=None):
     # be acted on blind.
     with get_db() as db:
         db.execute("BEGIN IMMEDIATE")
+        recheck_writer(db)
         hit = item_barcode_edit.find_duplicate_item(db, isbn13, None, "book")
         restored_id = item_barcode_edit.restore_legacy_book(db, isbn13, "book", "wishlist") if hit is None else None
         existing_id = hit["id"] if hit else restored_id
@@ -121,8 +122,9 @@ def _existing_row_result(raw, isbn13, *, user_id=None):
             f"SELECT i.id, i.title, i.owned, {lists.WISHLISTED_SQL} AS wishlisted "
             "FROM items_live i WHERE i.id = ?", (existing_id,),
         ).fetchone() if existing_id is not None else None
+        if restored_id is not None or (existing and not existing['owned'] and not existing['wishlisted']):
+            items_common.authorize_item_targets(db, [existing_id])
         if existing and not existing["owned"] and not existing["wishlisted"]:
-            require_item_role(db, existing["id"], "editor")
             # No `logger.*`/`_log_scan` in here — G3.
             update_item_fields(db, existing["id"], {"wishlisted": True})
             newly_wishlisted = True
@@ -195,6 +197,8 @@ async def store_queue(request: Request, _=Depends(require_role("editor")),
                 metadata, source, hc_ids, _ = await items_common._lookup_metadata(
                     isbn13, hc_token, client, google_api_key=google_api_key
                 )
+            except HTTPException:
+                raise
             except Exception:
                 logger.warning("Store queue: metadata lookup failed for %s", isbn13)
 
@@ -203,11 +207,11 @@ async def store_queue(request: Request, _=Depends(require_role("editor")),
                 try:
                     # The Store queue is always wishlist mode; the intent
                     # rides the insert so a restoring funnel is told it.
-                    item_id = items_common._save_item(metadata, isbn13, "book", None,
-                                                      source, hc_ids, owned=False)
                     principal = dict(request.state.user)
                     with get_db() as db:
                         db.execute("BEGIN IMMEDIATE")
+                        item_id = items_common._save_item(metadata, isbn13, "book", None,
+                                                          source, hc_ids, owned=False, db=db)
                         require_item_role(db, item_id, "editor")
                         user_state_items.remember_wishlist_item(db, user_id, item_id)
                         cover_bindings = items_common.authorize_item_targets(db, [item_id], user=principal)
@@ -268,13 +272,12 @@ async def store_queue(request: Request, _=Depends(require_role("editor")),
                     continue
                 except HTTPException:
                     raise
-                except Exception:
-                    logger.exception("Store queue: save failed for %s, falling back to bare add", isbn13)
 
             # Bare fallback — never lose a scan
             try:
                 with get_db() as db:
                     db.execute("BEGIN IMMEDIATE")
+                    recheck_writer(db)
                     item_id = insert_item(
                         db,
                         title=f"Unknown — ISBN {isbn13}",
@@ -284,6 +287,9 @@ async def store_queue(request: Request, _=Depends(require_role("editor")),
                         wishlisted=True,
                         source="store_queue",
                     )
+                    # As on the metadata path, check the actual parent: a
+                    # restore may have returned an item outside Main Library.
+                    items_common.authorize_item_targets(db, [item_id])
                     user_state_items.remember_wishlist_item(db, user_id, item_id)
             except sqlite3.IntegrityError:
                 lost = _existing_row_result(raw, isbn13, user_id=user_id)  # lost race, as above

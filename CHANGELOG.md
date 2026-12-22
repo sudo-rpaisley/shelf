@@ -16,6 +16,10 @@ release attestation validates this candidate.
 
 ### Added
 
+- Choose an editable library when adding an item or a music release. Shelf
+  checks access again after lookups and before queued cover updates. Add
+  keeps your draft if the library is no longer available or a field needs
+  correcting.
 - Add shows the existing item before restoring it from Trash or moving it from
   the wishlist to the collection. You can cancel and correct the barcode. The
   receipt shows the stored title and ownership.

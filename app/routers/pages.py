@@ -29,7 +29,7 @@ from app.database import get_db, get_setting, get_game_platforms
 from app.routers.items_common import SORT_OPTIONS
 from app.routers.series import find_gaps
 from app.services import user_state, media_groups, libraries
-from app.routers import library_access
+from app.routers import add_values, library_access
 from app.services import item_template, item_write
 from app.services import locations as location_svc
 from app.services.home_dashboard import dashboard_summary, recent_credits
@@ -218,9 +218,11 @@ async def add_page(request: Request, mode: str = "add", _=Depends(require_catalo
     with get_db() as db:
         locations = db.execute("SELECT * FROM locations ORDER BY sort_order, name").fetchall()
         platforms = get_game_platforms(db)
+        destinations = add_values.editable_libraries(db, request.state.user)
     return request.app.state.templates.TemplateResponse(
         request, "add.html", {
             "mode": "wishlist" if mode == "wishlist" else "add",
+            "destinations": destinations, "main_library_id": libraries.DEFAULT_LIBRARY_ID,
             "media_types": MEDIA_TYPES, "locations": locations, "game_platforms": platforms,
             "searchable_types": TITLE_SEARCH_MEDIA_TYPES,
             "status_label_sets": _status_label_sets(),

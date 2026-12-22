@@ -19,7 +19,6 @@ attribute, and a from-import binds a copy that patching cannot reach.
 import json
 import logging
 import sqlite3
-from dataclasses import dataclass
 
 import httpx
 
@@ -31,6 +30,7 @@ from app.database import get_db, get_game_platforms, get_setting
 from app.i18n import N_
 from app.services import audnexus, covers, detect, metadata_lookup, openlibrary, provider_result
 from app.services import cover_queue
+from app.services.cover_queue import CoverAuthority as _QueuedCoverAuthority
 from app.services import authors as authors_svc
 from app.services import scan_outcome, title_lookup, upcitemdb
 from app.services import upc as upc_svc
@@ -68,28 +68,7 @@ def authorize_item_targets(db, item_ids, *, user=None, library_ids=None):
     rediscover a broader selection after dropping the request context. A moved,
     hidden, deleted or missing target refuses the job, not a partial success.
     """
-    if not db.in_transaction:
-        raise RuntimeError("Item authority requires a write scope")
-    actor = catalogue_security.current_actor()
-    captured = user if user is not None else actor
-    if captured is not None:
-        if actor is not None and int(captured["id"]) != int(actor["id"]):
-            raise HTTPException(403, "Forbidden")
-        # A captured HTTP principal is not a permanent administrator grant.
-        # Recheck it on this locked connection at producer admission AND after
-        # provider awaits, even while the same HTTP actor is installed. Retain the original
-        # capability dictionary (especially its bearer cap), never rehydrate a
-        # viewer token into an unrestricted account or turn a missing user into
-        # trusted service work. Internal explicit-account calls may have no
-        # session version; real queued HTTP principals always carry one.
-        account = db.execute(
-            "SELECT username, role, token_version FROM users WHERE id = ?", (captured["id"],)
-        ).fetchone()
-        if (account is None
-                or captured.get("account_role", captured.get("role")) != account["role"]
-                or ("username" in captured and str(captured["username"]).casefold() != account["username"].casefold())
-                or ("token_version" in captured and captured["token_version"] != account["token_version"])):
-            raise HTTPException(403, "Forbidden")
+    catalogue_security.recheck_writer(db, user)
     bindings = {}
     for item_id in dict.fromkeys(item_ids):
         row = require_item_role(db, item_id, "editor", user=user)
@@ -98,6 +77,8 @@ def authorize_item_targets(db, item_ids, *, user=None, library_ids=None):
         parent = libraries.item_library_id(db, item_id)
         if library_ids is not None and library_ids.get(item_id) != parent:
             raise HTTPException(404, "Item not found")
+        if parent is not None and (library_ids is not None or user is not None or catalogue_security.current_actor() is not None):
+            catalogue_security.require_add_library(db, parent, user=user)
         bindings[item_id] = parent
     return bindings
 
@@ -139,12 +120,6 @@ class CoverStage(covers.CoverStage):
         )
 
 
-@dataclass(frozen=True)
-class _QueuedCoverAuthority:
-    user: dict | None
-    library_id: int | None
-
-
 def media_type_candidates(media_type):
     """Recognise retained children's-book identities without retyping them."""
     return ("book", "kids_book") if media_type in ("book", "kids_book") else (media_type,)
@@ -171,6 +146,9 @@ def _save_item(metadata: dict, isbn13: str, media_type: str, location_id: int | 
             return _save_item(metadata, isbn13, media_type, location_id, source, hc_ids,
                               owned=owned, library_id=library_id, db=connection)
     with item_write._write_scope(db):
+        catalogue_security.recheck_writer(db)
+        if library_id is not None:
+            catalogue_security.require_add_library(db, library_id)
         # A modern "book" request can name a retained kids_book identity. Do
         # not insert a second row or canonicalise the stored type on restore.
         types = media_type_candidates(media_type)
@@ -432,6 +410,8 @@ def _log_scan(isbn: str, media_type: str, result: str, item_id: int | None = Non
 
     global _scan_log_last_prune
     with get_db() as db:
+        db.execute('BEGIN IMMEDIATE')
+        catalogue_security.recheck_writer(db)
         scan_history.record_scan(db, isbn, media_type, result, item_id, mode)
         now = time.monotonic()
         if now - _scan_log_last_prune >= _SCAN_LOG_PRUNE_INTERVAL:
@@ -489,11 +469,12 @@ async def _scan_upc(request: Request, templates, upc_code: str, media_type: str,
     promoted = False
     with get_db() as db:
         db.execute("BEGIN IMMEDIATE")
+        catalogue_security.recheck_writer(db)
         existing = db.execute(
             "SELECT id, title, media_type FROM items_live WHERE upc = ?", (upc_key,)
         ).fetchone()
         if existing:
-            require_item_role(db, existing["id"], "editor")
+            authorize_item_targets(db, [existing['id']])
         if existing and mode != "wishlist":
             promoted = item_write.promote_wishlisted(db, existing["id"])
     if existing:
@@ -613,9 +594,10 @@ async def _scan_upc(request: Request, templates, upc_code: str, media_type: str,
     value_error = None
     with get_db() as db:
         db.execute("BEGIN IMMEDIATE")
+        catalogue_security.recheck_writer(db)
         existing = _find_upc_row(db, upc_key, media_type)
         if existing:
-            require_item_role(db, existing["id"], "editor")
+            authorize_item_targets(db, [existing['id']])
         if existing is None:
             try:
                 item_id = insert_item(
@@ -638,8 +620,10 @@ async def _scan_upc(request: Request, templates, upc_code: str, media_type: str,
                 existing = _find_upc_row(db, upc_key, media_type)
                 if existing is None:
                     raise
-                require_item_role(db, existing["id"], "editor")
+                authorize_item_targets(db, [existing['id']])
         promoted = bool(existing) and mode != "wishlist" and item_write.promote_wishlisted(db, existing["id"])
+        if item_id:
+            cover_bindings = authorize_item_targets(db, [item_id])
 
     # _log_scan opens its own connection, so it must run outside the write
     # transaction above or it blocks on the lock that block still holds.
@@ -658,8 +642,6 @@ async def _scan_upc(request: Request, templates, upc_code: str, media_type: str,
              "item_id": existing["id"]},
         )
 
-    with get_db() as db, item_write._write_scope(db):
-        cover_bindings = authorize_item_targets(db, [item_id])
     # Download cover — skipped entirely on a restored row that already has
     # one, so the user's own cover survives the re-add (and no outbound call
     # is made for a cover we would then discard).
@@ -766,9 +748,10 @@ async def _scan_upc_game(request: Request, templates, upc_norm: str, product: di
     value_error = None
     with get_db() as db:
         db.execute("BEGIN IMMEDIATE")
+        catalogue_security.recheck_writer(db)
         existing = _find_upc_row(db, upc_key, "video_game")
         if existing:
-            require_item_role(db, existing["id"], "editor")
+            authorize_item_targets(db, [existing['id']])
         if existing is None:
             try:
                 item_id = insert_item(
@@ -792,8 +775,10 @@ async def _scan_upc_game(request: Request, templates, upc_norm: str, product: di
                 existing = _find_upc_row(db, upc_key, "video_game")
                 if existing is None:
                     raise
-                require_item_role(db, existing["id"], "editor")
+                authorize_item_targets(db, [existing['id']])
         promoted = bool(existing) and mode != "wishlist" and item_write.promote_wishlisted(db, existing["id"])
+        if item_id:
+            cover_bindings = authorize_item_targets(db, [item_id])
 
     # Outside the write transaction — _log_scan opens its own connection.
     if value_error:
@@ -811,8 +796,6 @@ async def _scan_upc_game(request: Request, templates, upc_norm: str, product: di
              "item_id": existing["id"]},
         )
 
-    with get_db() as db, item_write._write_scope(db):
-        cover_bindings = authorize_item_targets(db, [item_id])
     # Download cover — skipped on a restored row that already has one, the
     # same rule as the film branch above.
     cover_path = None

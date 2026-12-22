@@ -7,7 +7,7 @@ from app import i18n
 from app.config import MEDIA_TYPES, status_labels
 from app.database import get_db
 from app.services import user_state
-from app.services.catalogue_security import require_catalogue_role, require_item_role
+from app.services.catalogue_security import recheck_writer, require_catalogue_role, require_item_role
 
 router = APIRouter(prefix="/api")
 
@@ -45,6 +45,8 @@ def remember_wishlist_result(request: Request, response, mode: str):
         return
     with get_db() as db:
         db.execute("BEGIN IMMEDIATE")
+        recheck_writer(db)
+        require_item_role(db, int(context['item_id']), 'editor')
         remember_wishlist_item(db, _user_id(request), int(context["item_id"]))
 
 

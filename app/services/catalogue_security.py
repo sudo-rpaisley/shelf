@@ -51,6 +51,36 @@ def _principal(user=None):
     return user
 
 
+def recheck_writer(db, user=None):
+    """Check a captured account on the writer connection, keeping its original caps.
+
+    A request can have waited on a body, a provider or the write lock. Do not
+    grant it a new role, or treat a deleted principal as trusted service work.
+    Some internal explicit accounts have no session version.
+    """
+    if not db.in_transaction:
+        raise RuntimeError("Item authority requires a write scope")
+    actor = _principal(user)
+    if actor is None:
+        return
+    account = db.execute(
+        "SELECT username, role, token_version FROM users WHERE id = ?", (actor["id"],)
+    ).fetchone()
+    for captured in (actor,) if user is None or user is actor else (actor, user):
+        if (account is None or captured.get("api_token_id")
+                or captured.get("account_role", captured.get("role")) != account["role"]
+                or ("username" in captured and str(captured["username"]).casefold() != account["username"].casefold())
+                or ("token_version" in captured and captured["token_version"] != account["token_version"])):
+            raise HTTPException(403, "Forbidden")
+
+
+def require_add_library(db, library_id, *, user=None):
+    """An archived library can still be readable, but is not an Add destination."""
+    require_library_role(db, library_id, "editor", user=user)
+    if not db.execute("SELECT 1 FROM libraries WHERE id = ? AND is_archived = 0", (library_id,)).fetchone():
+        raise HTTPException(404, "Library not found")
+
+
 def require_item_role(db, item_id, role, user=None, include_deleted=False):
     """Authorize on the caller's connection, inside its write lock.
 

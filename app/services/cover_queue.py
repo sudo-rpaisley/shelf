@@ -28,6 +28,7 @@ from contextvars import Context
 from dataclasses import dataclass, field, replace
 
 import httpx
+from fastapi import HTTPException
 
 from app.config import HTTP_TIMEOUT
 from app.database import get_db
@@ -49,6 +50,12 @@ REQUEUE_WINDOW_HOURS = 48
 COVER_REQUEUE_MEDIA_TYPES = SYNOPSIS_MEDIA_TYPES + ("comic", "manga")
 
 
+@dataclass(frozen=True)
+class CoverAuthority:
+    user: dict | None
+    library_id: int | None
+
+
 @dataclass
 class Job:
     item_id: int
@@ -58,6 +65,7 @@ class Job:
     hints: dict | None = field(default=None)
     # time.monotonic() deadline for job-level retry backoff.
     not_before: float = 0.0
+    authority: CoverAuthority | None = field(default=None, repr=False)
 
 
 # All module state is created lazily and cleared by reset(). An asyncio.Queue
@@ -93,7 +101,7 @@ def reset() -> None:
     _worker_task = None
 
 
-def enqueue(item_id: int, hints: dict | None = None) -> None:
+def enqueue(item_id: int, hints: dict | None = None, *, authority: CoverAuthority | None = None) -> None:
     """Queue one item for cover enrichment.
 
     Never gated by SHELF_DISABLE_COVER_ENRICH: the gate lives in start() and
@@ -101,7 +109,7 @@ def enqueue(item_id: int, hints: dict | None = None) -> None:
     sits, which is what the unit TestClient (no lifespan) and the E2E server
     (worker disabled) both want.
     """
-    _get_queue().put_nowait(Job(item_id=item_id, hints=hints))
+    _get_queue().put_nowait(Job(item_id=item_id, hints=hints, authority=authority))
 
 
 def enqueue_many(item_ids: list[int]) -> int:
@@ -209,11 +217,18 @@ async def process_one(client: httpx.AsyncClient) -> bool:
     try:
         from app.routers import items_common
 
-        cover_path = await items_common.resolve_missing_cover(
-            job.item_id, client, hints=job.hints
-        )
+        # Keep the scan's three provider hints separate from the permission
+        # snapshot. The resolver also understands the older import envelope.
+        hints = job.hints
+        if job.authority is not None:
+            hints = {**(hints or {}), '_cover_authority': job.authority}
+        cover_path = await items_common.resolve_missing_cover(job.item_id, client, hints=hints)
         return cover_path is not None
-    except Exception:
+    except Exception as exc:
+        if isinstance(exc, HTTPException) and exc.status_code in (403, 404):
+            # A refused or moved target is final, even if access changes later.
+            _failed += 1
+            return False
         attempts = job.attempts + 1
         if attempts < MAX_ATTEMPTS:
             delay = RETRY_BACKOFF[job.attempts]

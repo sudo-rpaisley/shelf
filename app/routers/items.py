@@ -20,7 +20,7 @@ from app.database import get_db, get_setting, gc_orphaned_series_meta
 from app.features import feature_enabled
 from app.routers.series import MAX_SERIES_NAME, _require_series_role
 from app.routers import checkouts, items_common, item_barcode_edit, library_access, user_state_items, items_magazines
-from app.routers import item_artwork, items_scan_modes, manual_matches, scan_inventory
+from app.routers import add_values, item_artwork, items_scan_modes, manual_matches, scan_inventory
 from app.routers import periodicals as periodicals_router
 from app.routers.items_common import SORT_OPTIONS  # re-exported for pages.py
 from app.services import isbn as isbn_svc
@@ -32,7 +32,7 @@ from app.services.item_write import (IdentifierInTrash, ItemValueError,
 from app.services import item_write  # _coerce_owned (bulk update), promote_wishlisted (scan), trash_item (delete)
 from app.services import hardcover, covers
 from app.services import detect
-from app.services import cover_queue
+from app.services import catalogue_security, cover_queue
 from app.services import legacy_book, librarything
 from app.services import periodicals as periodicals_svc
 from app.services.catalogue_security import require_item_role, require_catalogue_role
@@ -111,8 +111,8 @@ def _get_confirmed_legacy_mapping(raw: str) -> str | None:
     return isbn13
 
 
-def _save_confirmed_legacy_mapping(raw: str, isbn13: str) -> None:
-    """Persist one explicitly selected, positively verified ISBN candidate."""
+def _save_confirmed_legacy_mapping(db, raw: str, isbn13: str) -> None:
+    """Remember the verified choice in the caller's authorised transaction."""
 
     key = legacy_book.mapping_key(raw)
     candidates = legacy_book.isbn13_candidates(raw)
@@ -120,15 +120,14 @@ def _save_confirmed_legacy_mapping(raw: str, isbn13: str) -> None:
     if key is None or pair is None or pair[0] != isbn13 or isbn13 not in candidates:
         raise ValueError("Legacy barcode confirmation is not a valid candidate")
 
-    with get_db() as db:
-        db.execute(
-            """INSERT INTO legacy_book_mappings (barcode, isbn13)
-               VALUES (?, ?)
-               ON CONFLICT(barcode) DO UPDATE SET
-                   isbn13 = excluded.isbn13,
-                   confirmed_at = datetime('now')""",
-            (key, isbn13),
-        )
+    db.execute(
+        """INSERT INTO legacy_book_mappings (barcode, isbn13)
+           VALUES (?, ?)
+           ON CONFLICT(barcode) DO UPDATE SET
+               isbn13 = excluded.isbn13,
+               confirmed_at = datetime('now')""",
+        (key, isbn13),
+    )
 
 
 def _legacy_choice_context(
@@ -202,6 +201,8 @@ async def _scan_isbn_inner(request, isbn, media_type, location_id, platform, mod
     templates = request.app.state.templates
     raw = isbn.strip()
     media_type = canonical_media_type(media_type)  # above every mode's guards
+    if mode not in _EXISTING_ITEM_MODES and mode not in ('add', 'wishlist'):
+        raise ItemValueError(i18n.gettext('Choose Collection or Wishlist.'))
 
     # #90: a bare legacy UPC carries no title, so the card below asks for the
     # five digits printed beside it.  Typing them turns the scan into the
@@ -216,6 +217,7 @@ async def _scan_isbn_inner(request, isbn, media_type, location_id, platform, mod
     # lookup. Resolve it before any mode can act on an existing item, so an
     # ambiguous or incompletely verified scan cannot mutate a guessed row.
     legacy_candidates = legacy_book.isbn13_candidates(raw)
+    learn_mapping = False
     legacy_isbn13 = None
     legacy_metadata = None
     legacy_source = "manual"
@@ -295,17 +297,12 @@ async def _scan_isbn_inner(request, isbn, media_type, location_id, platform, mod
 
             if confirmation_accepted:
                 assert selected is not None
-                _save_confirmed_legacy_mapping(raw, selected.isbn13)
+                learn_mapping = True
                 legacy_isbn13 = selected.isbn13
                 legacy_metadata = selected.metadata
                 legacy_source = selected.source
                 legacy_hc_ids = selected.hc_ids
                 legacy_cascade = selected.cascade
-                logger.info(
-                    "Learned legacy UPC+5 mapping %s -> %s",
-                    legacy_book.mapping_key(raw),
-                    legacy_isbn13,
-                )
             elif resolution.outcome == "found":
                 legacy_isbn13 = resolution.isbn13
                 legacy_metadata = resolution.metadata
@@ -326,6 +323,14 @@ async def _scan_isbn_inner(request, isbn, media_type, location_id, platform, mod
 
     # --- Modes that operate on existing items ---
     if mode in _EXISTING_ITEM_MODES:
+        # The mapping is catalogue-wide and lookup need not find an item.
+        # Add and Wishlist instead learn it with the actual item write below.
+        if learn_mapping:
+            with get_db() as db, item_write._write_scope(db):
+                catalogue_security.recheck_writer(db)
+                if not add_values.editable_libraries(db, request.state.user):
+                    raise HTTPException(403, 'Forbidden')
+                _save_confirmed_legacy_mapping(db, raw, legacy_isbn13)
         lookup_barcode = legacy_isbn13 if legacy_candidates else raw
         item = items_scan_modes._find_item_by_barcode(lookup_barcode)
         if item and item.get("deleted_at"):  # in Trash: report, never act
@@ -422,12 +427,7 @@ async def _scan_isbn_inner(request, isbn, media_type, location_id, platform, mod
         # Normalize the ISBN, then check its digit — before any provider call,
         # so a mistyped ISBN never costs a lookup (#54). `to_isbn13` stays
         # permissive for lookup compatibility; add uses the canonical pair.
-        normalized_isbn13 = isbn_svc.to_isbn13(raw)
-        pair = (
-            isbn_svc.canonical_isbn_pair(normalized_isbn13)
-            if normalized_isbn13
-            else None
-        )
+        pair = isbn_svc.canonical_isbn_pair(raw)
         if pair is None:
             items_common._log_scan(isbn, media_type, "error", mode=mode)
             return templates.TemplateResponse(
@@ -466,10 +466,14 @@ async def _scan_isbn_inner(request, isbn, media_type, location_id, platform, mod
     promoted = False
     with get_db() as db:
         db.execute("BEGIN IMMEDIATE")
+        catalogue_security.recheck_writer(db)
         existing = _find_duplicate_item(db, isbn13, None, media_type)
         restored_id = item_barcode_edit.restore_legacy_book(db, isbn13, media_type, mode, reading_status) if not existing else None
+        if restored_id or (existing and (mode != 'wishlist' or learn_mapping)):
+            items_common.authorize_item_targets(db, [restored_id or existing['id']])
+            if learn_mapping:
+                _save_confirmed_legacy_mapping(db, raw, isbn13)
         if existing and mode != "wishlist":
-            require_item_role(db, existing["id"], "editor")
             promoted = item_write.promote_wishlisted(db, existing["id"])
     if existing:
         status = "promoted" if promoted else "duplicate"
@@ -562,8 +566,13 @@ async def _scan_isbn_inner(request, isbn, media_type, location_id, platform, mod
             )
 
         try:
-            item_id = items_common._save_item(metadata, isbn13, media_type, location_id,
-                                              source, hc_ids, owned=mode != "wishlist")
+            with get_db() as db, item_write._write_scope(db):
+                item_id = items_common._save_item(metadata, isbn13, media_type, location_id,
+                                                  source, hc_ids, owned=mode != "wishlist", db=db)
+                bindings = items_common.authorize_item_targets(db, [item_id])
+                if learn_mapping:
+                    _save_confirmed_legacy_mapping(db, raw, isbn13)
+                authority = cover_queue.CoverAuthority(dict(request.state.user), bindings[item_id])
         except sqlite3.IntegrityError:
             # A second scan of the same ISBN — a double submit, or two
             # devices — can win the insert during this request's own
@@ -573,9 +582,12 @@ async def _scan_isbn_inner(request, isbn, media_type, location_id, platform, mod
             # reach the caller as a 500 (F-BUG-1).
             with get_db() as db:
                 db.execute("BEGIN IMMEDIATE")
+                catalogue_security.recheck_writer(db)
                 existing = _find_duplicate_item(db, isbn13, None, media_type)
-                if existing and mode != "wishlist":
-                    require_item_role(db, existing["id"], "editor")
+                if existing and (mode != 'wishlist' or learn_mapping):
+                    items_common.authorize_item_targets(db, [existing['id']])
+                    if learn_mapping:
+                        _save_confirmed_legacy_mapping(db, raw, isbn13)
                 promoted = bool(existing) and mode != "wishlist" and item_write.promote_wishlisted(db, existing["id"])
             if existing is None:
                 raise
@@ -590,7 +602,7 @@ async def _scan_isbn_inner(request, isbn, media_type, location_id, platform, mod
         # hints are the exact three inputs the download used to take, so
         # the worker runs the same chain this request would have.
         hc_cover = metadata.get("cover_url") if source == "hardcover" else hc_ids.get("cover_url")
-        cover_queue.enqueue(item_id, hints={
+        cover_queue.enqueue(item_id, authority=authority, hints={
             "cover_url": metadata.get("cover_url") if source != "hardcover" else None,
             "cover_id": metadata.get("cover_id"),
             "hardcover_cover_url": hc_cover,
@@ -640,38 +652,17 @@ async def manual_add(request: Request, _=Depends(require_catalogue_role("editor"
     # route would log for the same submission.
     mode = form.get("mode", "add")
 
-    # Classify before ISBN conversion: a zero-padded UPC must still match
-    # the retail slot, not a made-up book identifier (#20).
-    barcode_type = upc_svc.detect_barcode_type(isbn) if isbn else "unknown"
-    if barcode_type == "upc":
-        upc_code = upc_svc.normalize_upc(isbn)
-        isbn13 = None
-    else:
-        upc_code = None
-        # The check digit, before anything else runs (#54). The funnel would
-        # refuse it too; refusing here keeps the card's wording and keys the
-        # duplicate check on a real ISBN. The funnel derives isbn10.
-        pair = isbn_svc.canonical_isbn_pair(isbn) if isbn else None
-        if isbn and pair is None:
-            return templates.TemplateResponse(
-                request, "fragments/scan_result.html",
-                {"status": "error", "isbn": isbn, "message": i18n.gettext("Invalid ISBN")},
-            )
-        isbn13 = pair[0] if pair else None
+    try:
+        # The legacy manual API deliberately treats unfamiliar modes as Add.
+        # A reviewed form must name the destination it actually displays.
+        if 'add_review' in form and mode not in ('add', 'wishlist'):
+            raise ItemValueError(i18n.gettext('Choose Collection or Wishlist.'))
+        isbn13, upc_code = add_values.manual_codes(isbn, reviewed='add_review' in form)
+        pub_year = add_values.year(form.get('publish_year', ''))
+    except ItemValueError as exc:
+        return templates.TemplateResponse(request, 'fragments/scan_result.html',
+                                          {'status': 'error', 'isbn': isbn, 'message': str(exc)})
 
-    pub_year_raw = (form.get("publish_year") or "").strip()
-    if pub_year_raw:
-        try:
-            pub_year = int(pub_year_raw)
-        except (TypeError, ValueError):
-            return templates.TemplateResponse(
-                request, "fragments/scan_result.html",
-                {"status": "error", "isbn": isbn, "message": i18n.gettext("Invalid publish year")},
-            )
-    else:
-        pub_year = None
-
-    platform = (form.get("platform") or "").strip() or None
     language = form.get("language", "").strip() or None
 
     # #19 "copy from" prefill: series_name + location_id are optional and
@@ -679,17 +670,7 @@ async def manual_add(request: Request, _=Depends(require_catalogue_role("editor"
     series_name = form.get("series_name", "").strip() or None
     if series_name and len(series_name) > MAX_SERIES_NAME:
         series_name = series_name[:MAX_SERIES_NAME]
-    location_id_raw = form.get("location_id")
-    location_id = None
-    if location_id_raw:
-        try:
-            location_id = int(location_id_raw)
-        except (TypeError, ValueError):
-            location_id = None
 
-    # Media type, platform and location are the funnel's to check (#54):
-    # `insert_item` raises `ItemValueError` and the card carries its message.
-    # Rendered after the block so nothing runs under the write.
     value_error = None
     promoted = False
     item_id = None
@@ -699,18 +680,25 @@ async def manual_add(request: Request, _=Depends(require_catalogue_role("editor"
         # The duplicate guard and the insert (or the promotion below) share
         # one write lock, taken before the guard reads (G18).
         db.execute("BEGIN IMMEDIATE")
+        catalogue_security.recheck_writer(db)
         try:
+            library_id = add_values.manual_destination(db, form)
+            platform, location_id = add_values.manual_fields(db, form, media_type)
             if review_key:
-                existing, match = manual_matches.check(db, form, review_key, isbn13, upc_code, media_type, mode)
+                existing, match = manual_matches.check(db, form, review_key, isbn13, upc_code, media_type, mode, library_id)
                 if match:
                     db.rollback()
                     return templates.TemplateResponse(request, 'fragments/add_match.html', match,
                                                       headers={'Cache-Control': 'no-store'})
             else:
                 existing = _find_duplicate_item(db, isbn13, upc_code, media_type)
+                if existing:
+                    add_values.check_destination(db, existing['id'], library_id)
             if not existing:
                 with tags_svc.default_tags(form.get("tags") or ""), item_write.default_reading_status(form.get("reading_status") or ""):
                     item_id = item_barcode_edit.restore_legacy_book(db, isbn13, media_type, mode, form.get("reading_status") or "")
+                    if item_id:
+                        add_values.check_destination(db, item_id, library_id)
         except ItemValueError as e:
             db.rollback()
             return templates.TemplateResponse(request, "fragments/scan_result.html",
@@ -728,6 +716,7 @@ async def manual_add(request: Request, _=Depends(require_catalogue_role("editor"
                     item_id = insert_item(
                         db,
                         **wishlist,
+                        library_id=library_id,
                         title=title,
                         authors=form.get("authors"),
                         isbn=isbn13,
@@ -748,14 +737,19 @@ async def manual_add(request: Request, _=Depends(require_catalogue_role("editor"
                 # filed before the #20 re-file migration. Either way the user
                 # gets the duplicate card rather than a 500.
                 existing = _find_duplicate_item(db, isbn13, upc_code, media_type)
-                if existing is None:
+                if existing is None or review_key:
                     raise
+                add_values.check_destination(db, existing['id'], library_id)
         # Adding a wishlisted item in Add mode is buying it (#125).
         if existing and mode != "wishlist":
-            require_item_role(db, existing["id"], "editor")
+            items_common.authorize_item_targets(db, [existing['id']])
             promoted = item_write.promote_wishlisted(db, existing["id"])
         if review_key and (existing or item_write.was_restored(item_id)):
             stored = manual_matches.receipt(db, existing["id"] if existing else item_id)
+        if item_id:
+            cover_bindings = items_common.authorize_item_targets(db, [item_id])
+            if mode == 'wishlist':
+                user_state_items.remember_wishlist_item(db, request.state.user['id'], item_id)
 
     if value_error:
         return templates.TemplateResponse(
@@ -815,7 +809,7 @@ async def manual_add(request: Request, _=Depends(require_catalogue_role("editor"
         if cover_content is not None:
             with get_db() as db:
                 db.execute("BEGIN IMMEDIATE")
-                require_item_role(db, item_id, "editor")
+                items_common.authorize_item_targets(db, [item_id], library_ids=cover_bindings)
                 cover_path = covers.save_uploaded_cover(item_id, cover_content, db=db)
                 if cover_path:
                     update_item_fields(db, item_id, {"cover_path": cover_path, "cover_edition_isbn": None, "cover_edition_language": None})
@@ -861,7 +855,6 @@ async def manual_add(request: Request, _=Depends(require_catalogue_role("editor"
     resp.headers["HX-Trigger"] = items_common._toast_header(
         toast_message, "warning" if cover_failed else "success"
     )
-    user_state_items.remember_wishlist_result(request, resp, mode)
     return resp
 
 
