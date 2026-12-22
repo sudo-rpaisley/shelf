@@ -15,7 +15,7 @@ from app import features
 from app.database import get_db, set_setting
 from app.routers import music
 from app.services import discogs, discogs_selection, libraries, music_catalog, music_match, musicbrainz, provider_result
-from tests.conftest import _insert_item
+from tests.conftest import _insert_item, _insert_location
 from tests.test_add_matches import snapshot
 from tests.test_author_index_callers import _expected_keys, _index_keys
 from tests.test_music_match import FIXTURES, GROUP, RID, ROOT
@@ -467,4 +467,158 @@ def test_pressing_guard_after_sqlite_wait(editor_client, editor_user, db, record
         finally:
             db.commit()
         assert result.result().status_code == (403 if edit == 'account' else 409)
+    assert saved(db) == before
+
+
+@pytest.mark.parametrize('edit', ['account', 'role', 'feature', 'removed', 'membership', 'archive', 'move', 'trash', 'item'])
+def test_pressing_guard_music_search_rechecks_target(editor_client, editor_user, record, monkeypatch, edit):
+    async def answer(*args, **kwargs):
+        assert kwargs['barcode'] == '5050505050531'
+        with get_db() as conn:
+            if edit == 'removed':
+                libraries.remove_membership(conn, 1, editor_user['id'])
+            else:
+                intervene(conn, editor_user['id'], record, edit)
+        return provider_result.found('musicbrainz', [{'title': 'Provider result', 'musicbrainz_release_id': RID}])
+
+    search = AsyncMock(side_effect=answer)
+    monkeypatch.setattr(musicbrainz, 'search_releases', search)
+    page = editor_client.get(f'/music/add?item_id={record}', follow_redirects=False)
+    search.assert_awaited_once()
+    assert page.status_code == {'removed': 404, 'archive': 404, 'trash': 404, 'move': 409, 'item': 409}.get(edit, 403)
+    assert not any(s in page.text for s in ('Local edition', 'New local album', '5050505050531', 'Provider result'))
+
+
+@pytest.mark.parametrize('edit', ['account', 'feature', 'removed'])
+def test_pressing_guard_general_search_rechecks_access(editor_client, editor_user, record, monkeypatch, edit):
+    async def answer(*args, **kwargs):
+        with get_db() as conn:
+            if edit == 'removed':
+                libraries.remove_membership(conn, 1, editor_user['id'])
+            else:
+                intervene(conn, editor_user['id'], record, edit)
+        return provider_result.transport_failed('musicbrainz')
+
+    search = AsyncMock(side_effect=answer)
+    monkeypatch.setattr(musicbrainz, 'search_releases', search)
+    page = editor_client.get('/music/add?q=Album', follow_redirects=False)
+    search.assert_awaited_once()
+    assert page.status_code == 403 and 'Local edition' not in page.text
+
+
+def test_pressing_guard_search_reloads_visible_rows(editor_client, editor_user, record, db, monkeypatch):
+    lid = libraries.create_library(db, 'Second collection')['id']
+    libraries.set_membership(db, lid, editor_user['id'], 'viewer')
+    other = _insert_item(db, title='Before search', media_type='cd', isbn=None, _library_id=lid)
+    loc = _insert_location(db, 'Former location')
+    db.commit()
+
+    async def answer(*args, **kwargs):
+        with get_db() as conn:
+            libraries.remove_membership(conn, 1, editor_user['id'])
+            libraries.set_membership(conn, lid, editor_user['id'], 'editor')
+            conn.execute("UPDATE items SET title='Current title' WHERE id=?", (other,))
+            conn.execute("UPDATE locations SET name='Current location' WHERE id=?", (loc,))
+        return provider_result.found('musicbrainz', [musicbrainz.normalise_release(details())])
+
+    monkeypatch.setattr(musicbrainz, 'search_releases', answer)
+    page = editor_client.get('/music/add?q=Album')
+    assert page.status_code == 200 and page.headers['cache-control'] == 'no-store'
+    assert [row['id'] for row in page.context['items']] == [other]
+    assert [row['id'] for row in page.context['destinations']] == [lid]
+    assert all(s in page.text for s in ('Current title', 'Second collection', 'Current location'))
+    assert not any(s in page.text for s in ('Before search', 'Local edition', 'Former location'))
+
+
+@pytest.mark.parametrize('surface', ['panel', 'page'])
+def test_pressing_guard_only_typed_search_hits_get_choices(editor_client, record, local_only, surface):
+    local_only.get(DC + 'database/search').respond(200, json={'results': [
+        {'title': 'Untyped master', 'id': 77, 'uri': '/master/77'},
+        {'title': 'No type marker', 'id': 78},
+        {'title': 'Contradictory type', 'id': 79, 'type': 'release', 'resource_url': DC + 'masters/79'},
+        {'title': 'Real release', 'id': 77, 'type': 'release', 'uri': '/release/77'},
+    ]})
+    path = api(record, 'discogs?search=1') if surface == 'panel' else f'/music/item/{record}/discogs'
+    page = editor_client.get(path)
+    assert page.status_code == 200 and len(local_only.calls) == 1
+    assert not any(s in page.text for s in ('Untyped master', 'No type marker', 'Contradictory type'))
+    assert 'Real release' in page.text and page.text.count('Use this pressing') == 1
+    assert page.text.count('name="choice"') == (2 if surface == 'panel' else 1)
+
+
+@pytest.mark.parametrize('case', ['changed', 'missing', 'same'])
+def test_pressing_guard_live_details_respect_saved_master(editor_client, db, record, local_only, case):
+    live = pressing(36)
+    if case == 'changed':
+        live['master_id'] += 1
+    elif case == 'missing':
+        del live['master_id']
+    local_only.get(DC + 'releases/36').respond(200, json=live)
+    before = saved(db)
+    page = editor_client.get(api(record, 'discogs?details=1'))
+    assert page.status_code == 200 and '#36' in page.text and len(local_only.calls) == 1
+    assert ('Exact pressing' in page.text) == (case == 'same')
+    assert ('Could not load results.' in page.text) == (case != 'same')
+    assert saved(db) == before
+
+
+@pytest.mark.parametrize('case', ['feature', 'self', 'case', 'release_as_group', 'group_as_release'])
+@pytest.mark.parametrize('purpose', ['add', 'scan'])
+def test_pressing_guard_music_add_validates_before_mutation(editor_client, record, db, monkeypatch, case, purpose):
+    rid = OLD_GROUP.upper() if case == 'group_as_release' else RID
+    group = {'self': RID, 'case': RID.upper(), 'release_as_group': OLD.upper()}.get(case, GROUP)
+    data = {'release_id': rid, 'media_type': 'cd'}
+    if purpose == 'scan':
+        data['target_item_id'] = _insert_item(db, title='Scan', media_type='cd', isbn=None)
+    db.commit()
+
+    async def answer(*args, **kwargs):
+        if case == 'feature':
+            with get_db() as conn:
+                features.set_feature_enabled(conn, 'music', False)
+        result = musicbrainz.normalise_release(details(rid, group))
+        result['barcode'] = None
+        return provider_result.found('musicbrainz', result)
+
+    lookup = AsyncMock(side_effect=answer)
+    monkeypatch.setattr(musicbrainz, 'lookup_release', lookup)
+    before = saved(db)
+    page = editor_client.post('/api/music/add', data=data, follow_redirects=False)
+    lookup.assert_awaited_once()
+    assert page.status_code == (403 if case == 'feature' else 502)
+    musicbrainz.cover_art.assert_not_awaited()
+    assert saved(db) == before
+
+
+def test_pressing_guard_feature_disabled_during_final_add_lock(editor_client, db, monkeypatch):
+    looked_up, waiting = Event(), Event()
+
+    @contextmanager
+    def writer():
+        with get_db() as conn:
+            if looked_up.is_set():
+                conn.set_trace_callback(lambda sql: waiting.set() if sql == 'BEGIN IMMEDIATE' else None)
+            yield conn
+
+    async def answer(*args, **kwargs):
+        looked_up.set()
+        assert locked.wait(5)
+        return provider_result.found('musicbrainz', musicbrainz.normalise_release(details()))
+
+    locked = Event()
+    monkeypatch.setattr(music, 'get_db', writer)
+    monkeypatch.setattr(musicbrainz, 'lookup_release', answer)
+    before = saved(db)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        result = pool.submit(editor_client.post, '/api/music/add', data={'release_id': RID}, follow_redirects=False)
+        assert looked_up.wait(5)
+        db.execute('BEGIN IMMEDIATE')
+        try:
+            features.set_feature_enabled(db, 'music', False)
+            locked.set()
+            assert waiting.wait(5)
+        finally:
+            db.commit()
+        assert result.result().status_code == 403
+    musicbrainz.cover_art.assert_not_awaited()
     assert saved(db) == before

@@ -85,6 +85,19 @@ def _music_item(db, item_id: int | None):
     return row if row and row["media_type"] in MUSIC_MEDIA_TYPES else None
 
 
+def _music_account(db, request):
+    """Recheck the session and feature against the current read or write snapshot."""
+    if not db.in_transaction:
+        db.execute('BEGIN')
+    actor = current_actor()
+    user = auth.get_current_user(request)
+    if (not user or not actor or get_setting(db, features.setting_key('music')) == '0'
+            or any(user[k] != actor[k] for k in ('id', 'username', 'role', 'token_version'))):
+        raise HTTPException(403, 'Forbidden')
+    recheck_writer(db, request.state.user)
+    return actor
+
+
 def _check_music_target(db, item_id, library_id):
     recheck_writer(db)
     require_item_role(db, item_id, 'editor')
@@ -163,25 +176,21 @@ async def music_page(request: Request, q: str = Query(""), artist: str = Query("
         raise HTTPException(422, i18n.gettext("Choose format"))
     filters = {"local_title": local_title, "local_artist": local_artist, "local_format": local_format}
     filter_query = urlencode({key: value for key, value in filters.items() if value})
-    with get_db() as db:
-        target = _music_item(db, item_id)
-        if item_id and not target:
-            return HTMLResponse("Music item not found", status_code=404)
-        if target:
-            require_item_role(db, item_id, "editor")
-        items, page, pages = _catalogue_page(db, page, local_title, local_artist, local_format)
-        locations = db.execute("SELECT id, name FROM locations ORDER BY sort_order, name").fetchall()
-        destinations = add_values.editable_libraries(db, request.state.user) if not target else []
-    if target and not (q or artist or barcode or catalog_number):
-        if target["upc"]:
-            barcode = target["upc"]
-        else:
-            q, artist = target["title"] or "", target["authors"] or ""
+    target = None
+    if item_id is not None:
+        with get_db() as db:
+            target, _, state = _match_item(db, request, item_id)
+        if not (q or artist or barcode or catalog_number):
+            if target["upc"]:
+                barcode = target["upc"]
+            else:
+                q, artist = target["title"] or "", target["authors"] or ""
     results, error = [], None
     if q or artist or barcode or catalog_number:
         async with httpx.AsyncClient(timeout=HTTP_TIMEOUT) as client:
             result = await musicbrainz.search_releases(q, client, artist=artist or None, barcode=barcode or None,
-                                                      catalog_number=catalog_number or None, limit=20)
+                                                      catalog_number=catalog_number or None, limit=20,
+                                                      max_bytes=music_match.MAX_RESPONSE)
         if result.found:
             results = result.payload or []
             for release in results:
@@ -189,13 +198,29 @@ async def music_page(request: Request, q: str = Query(""), artist: str = Query("
                 release.update(shelf_media_type=kind, shelf_media_label=MEDIA_TYPES[kind] if kind else "Choose format")
         else:
             error = _provider_error(result)
+    # A search (including a failed one) can outlive access to a library. Read
+    # every local row for this page together, only after the provider returns.
+    with get_db() as db:
+        if item_id is not None:
+            target, _, current = _match_item(db, request, item_id)
+            if current != state:
+                return _stale_match()
+            destinations = []
+        else:
+            actor = _music_account(db, request)
+            if not any(libraries.has_library_role(db, actor, lid, 'viewer')
+                       for lid in libraries.accessible_library_ids(db, actor)):
+                raise HTTPException(403, 'Forbidden')
+            destinations = add_values.editable_libraries(db, actor)
+        items, page, pages = _catalogue_page(db, page, local_title, local_artist, local_format)
+        locations = db.execute("SELECT id, name FROM locations ORDER BY sort_order, name").fetchall()
     return request.app.state.templates.TemplateResponse(request, "music.html", {
         "page": page, "pages": pages, "filters": filters, "filter_query": filter_query,
         "items": items, "results": results, "error": error, "q": q, "artist": artist, "barcode": barcode,
         "catalog_number": catalog_number, "locations": locations, "target_item": target,
         "destinations": destinations, "main_library_id": libraries.DEFAULT_LIBRARY_ID,
         "music_media_types": {key: MEDIA_TYPES[key] for key in MEDIA_TYPES if key in MUSIC_MEDIA_TYPES},
-    })
+    }, headers={'Cache-Control': 'no-store'})
 
 
 def _preview_access(request, source):
@@ -245,6 +270,15 @@ def _release_holders(db, release_id):
     ).fetchall()
 
 
+def _crossed_release_identity(db, rid, group):
+    # The release and its group are distinct entities, including on older
+    # copies and in Trash. A group can, of course, contain many releases.
+    return ((group is not None and (not isinstance(group, str) or group != group.strip()
+                                    or group.casefold() == rid.casefold()))
+            or db.execute('SELECT 1 FROM music_releases WHERE musicbrainz_release_group_id = ? COLLATE NOCASE '
+                          'OR musicbrainz_release_id = ? COLLATE NOCASE', (rid, group)).fetchone() is not None)
+
+
 def _local_release_state(db, item_id, release):
     # Tracks can predate a release. Even identifiers hidden by Discogs cache
     # expiry can still determine the selected pressing.
@@ -263,7 +297,7 @@ async def add_music_release(request: Request, release_id: str = Form(...), media
     if (media_type and media_type not in MUSIC_MEDIA_TYPES) or owned not in (0, 1):
         return HTMLResponse('Invalid format or ownership', status_code=400)
     with get_db() as db, item_write._write_scope(db):
-        recheck_writer(db)
+        _music_account(db, request)
         target = _music_item(db, target_item_id)
         if target_item_id is not None and not target:
             return HTMLResponse("Music item not found", status_code=404)
@@ -322,10 +356,12 @@ async def add_music_release(request: Request, release_id: str = Form(...), media
               "publisher": release.get("label"), "publish_year": _year(release.get("release_date")) or _year(release.get("first_release_date"))}
     try:
         with get_db() as db, item_write._write_scope(db):
-            recheck_writer(db)
+            _music_account(db, request)
             require_add_library(db, library_id)
             if _release_holders(db, release_id):
                 return HTMLResponse('That exact release is already catalogued', status_code=409)
+            if _crossed_release_identity(db, release_id, release.get('musicbrainz_release_group_id')):
+                return HTMLResponse(i18n.gettext('MusicBrainz returned invalid release details.'), status_code=502)
             if target:
                 _check_music_target(db, target['id'], library_id)
                 live_target = _music_item(db, target["id"])
@@ -408,13 +444,7 @@ def _action_forms(state):
 def _match_item(db, request, item_id):
     # Resolve again after the provider call and after acquiring the write lock.
     # The account role alone does not confer edit access to this library.
-    if not db.in_transaction:
-        db.execute('BEGIN')
-    actor = current_actor()
-    user = auth.get_current_user(request)
-    if (not user or not actor or get_setting(db, features.setting_key("music")) == "0"
-            or any(user[k] != actor[k] for k in ("id", "username", "role", "token_version"))):
-        raise HTTPException(403, i18n.gettext("Editor role required"))
+    _music_account(db, request)
     _check_music_target(db, item_id, None)
     item = _music_item(db, item_id)
     if not item:
@@ -429,8 +459,7 @@ def _match_conflict(db, item, candidate, *, refresh=False):
     holders = [row['item_id'] for row in _release_holders(db, rid)]
     if holders != ([item['id']] if refresh else []):
         return i18n.gettext("This release is already in a library or in Trash.")
-    if db.execute('SELECT 1 FROM music_releases WHERE musicbrainz_release_group_id = ? COLLATE NOCASE '
-                  'OR musicbrainz_release_id = ? COLLATE NOCASE', (rid, group)).fetchone():
+    if _crossed_release_identity(db, rid, group):
         return i18n.gettext('MusicBrainz returned invalid release details.')
     formats = music_preview.formats_for(candidate.get('format_summary') or '')
     for medium in candidate['media']:
@@ -717,7 +746,7 @@ async def _discogs_results(fields, token, item, state, selected_id, *, enrich):
         return [], i18n.gettext('Could not load results.')
 
 
-async def _discogs_lookup(selected_id, token, item, release, *, refresh=False):
+async def _discogs_lookup(selected_id, token, item, *, expected_master):
     try:
         async with asyncio.timeout(20), httpx.AsyncClient(timeout=HTTP_TIMEOUT) as client:
             result = await discogs.lookup_release(str(selected_id), client, token=token)
@@ -726,7 +755,7 @@ async def _discogs_lookup(selected_id, token, item, release, *, refresh=False):
         data = result.payload
         if discogs_selection._release_id(data.get('discogs_release_id')) != selected_id:
             raise ValueError
-        if refresh and release['discogs_master_id'] and release['discogs_master_id'] != data.get('discogs_master_id'):
+        if expected_master and expected_master != data.get('discogs_master_id'):
             raise ValueError
         formats = music_preview.formats_for(data.get('format_summary') or '')
         if formats and item['media_type'] not in formats:
@@ -770,7 +799,7 @@ async def discogs_panel(request: Request, item_id: int, search: int = Query(0), 
     elif search and not identity_error:
         results, error = await _discogs_results(fields, token, item, state, selected_id, enrich=False)
     elif details and selected_id:
-        selected, error = await _discogs_lookup(selected_id, token, item, release)
+        selected, error = await _discogs_lookup(selected_id, token, item, expected_master=release['discogs_master_id'])
     if search or details:
         with get_db() as db:
             if not _discogs_current(db, request, item_id, state, token):
@@ -856,7 +885,8 @@ async def _store_discogs_release(request, item_id: int, release_id: str | None, 
             return _stale_match()
     elif 'replace' in form:
         return _stale_match()
-    data, error = await _discogs_lookup(selected_id, token, item, current, refresh=enrich and previous == selected_id)
+    expected_master = current['discogs_master_id'] if previous == selected_id else None
+    data, error = await _discogs_lookup(selected_id, token, item, expected_master=expected_master)
     try:
         with get_db() as db, item_write._write_scope(db):
             if (not _discogs_current(db, request, item_id, state, token)

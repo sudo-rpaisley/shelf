@@ -316,6 +316,7 @@ def is_release(row) -> bool:
     return (isinstance(row, dict) and row.get('type', 'release') == 'release'
             and type(row.get('id')) is int and 0 < row['id'] < 2**63
             and isinstance(row.get('title'), str) and bool(row['title'].strip())
+            and not any(re.search(r'/masters?/', str(row.get(k) or ''), re.I) for k in ('uri', 'resource_url'))
             and not {'main_release', 'main_release_url', 'versions_url', 'most_recent_release'} & row.keys())
 
 
@@ -359,7 +360,7 @@ async def search_releases(
     summaries = [
         _search_summary(row)
         for row in rows
-        if is_release(row)
+        if is_release(row) and row.get('type') == 'release'
     ]
     return result.with_payload(summaries)
 
