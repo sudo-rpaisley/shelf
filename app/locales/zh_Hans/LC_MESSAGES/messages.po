@@ -3739,3 +3739,39 @@ msgstr "请对照实物核对版本和条形码。保存时将使用这些字段
 #: app/templates/fragments/manual_add_form.html:201
 msgid "Save could not be confirmed. Check your library before trying again."
 msgstr "无法确认是否已保存。请先检查你的馆藏，再重试。"
+
+#: app/routers/manual_matches.py:59
+msgid "This match has changed or expired. Check your draft and save again."
+msgstr "此匹配项已更改或过期。请检查草稿并重新保存。"
+
+#: app/templates/fragments/add_match.html:4
+msgid "This barcode matches an item in Trash. Restore its saved details, copies and history?"
+msgstr "此条形码对应回收站中的一个条目。要恢复已保存的详情、副本和历史记录吗？"
+
+#: app/templates/fragments/add_match.html:5
+msgid "The selected image can replace the restored cover."
+msgstr "所选图片可能会替换恢复的封面。"
+
+#: app/templates/fragments/add_match.html:7
+msgid "This barcode matches a wishlist item. Mark it as owned and keep its saved details and cover?"
+msgstr "此条形码对应心愿单中的一个条目。要将其标记为已拥有并保留已保存的详情和封面吗？"
+
+#: app/templates/fragments/add_match.html:11
+msgid "Mark as owned"
+msgstr "标记为已拥有"
+
+#: app/templates/fragments/add_match.html:11
+msgid "Restore as owned"
+msgstr "恢复为已拥有"
+
+#: app/templates/fragments/add_match.html:11
+msgid "Restore to Wishlist"
+msgstr "恢复到心愿单"
+
+#: app/templates/fragments/manual_add_form.html:193
+msgid "Your last save could not be confirmed. Check your library first. Save again?"
+msgstr "无法确认上次保存是否成功。请先检查馆藏。要重新保存吗？"
+
+#: app/templates/fragments/scan_result.html:42
+msgid "Already in catalogue"
+msgstr "目录中已有此条目"

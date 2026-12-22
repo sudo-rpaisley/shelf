@@ -26,6 +26,7 @@
         {% if add_entry %}
         <form hx-post="{{ mount }}/api/items/manual" hx-target="#scan-results" hx-swap="afterbegin" hx-sync="this:drop"
               hx-include="#manual-media-type, #platform, #scan-mode" enctype="multipart/form-data" class="space-y-3">
+            <input type="hidden" name="add_review" value="check">
         {% elif manual_host == 'panel' %}
         <form hx-post="/api/items/manual" hx-target="#scan-results" hx-swap="afterbegin" hx-sync="this:drop"
               hx-include="#scan-mode, #default-tags, #default-reading-status" enctype="multipart/form-data"
@@ -188,5 +189,7 @@
                 </button>
                 {% endif %}
             </div>
+            {% if add_entry %}<div data-match-panel aria-live="polite"
+                data-retry="{{ _('Your last save could not be confirmed. Check your library first. Save again?') }}"></div>{% endif %}
         </form>
     </div>

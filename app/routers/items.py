@@ -20,7 +20,7 @@ from app.database import get_db, get_setting, gc_orphaned_series_meta
 from app.features import feature_enabled
 from app.routers.series import MAX_SERIES_NAME, _require_series_role
 from app.routers import checkouts, items_common, item_barcode_edit, library_access, user_state_items, items_magazines
-from app.routers import item_artwork, items_scan_modes, scan_inventory
+from app.routers import item_artwork, items_scan_modes, manual_matches, scan_inventory
 from app.routers import periodicals as periodicals_router
 from app.routers.items_common import SORT_OPTIONS  # re-exported for pages.py
 from app.services import isbn as isbn_svc
@@ -640,12 +640,8 @@ async def manual_add(request: Request, _=Depends(require_catalogue_role("editor"
     # route would log for the same submission.
     mode = form.get("mode", "add")
 
-    # A UPC belongs in items.upc, never in items.isbn (#20). to_isbn13()
-    # will happily zero-pad a 12-digit UPC-A into something ISBN-shaped, so
-    # every manually-added disc and game used to be filed in the wrong
-    # column: the UPC scan path (which reads items.upc) could never find it
-    # again, and scanning the same barcode a second time offered the manual
-    # form again and then tripped UNIQUE(isbn, media_type) with a 500.
+    # Classify before ISBN conversion: a zero-padded UPC must still match
+    # the retail slot, not a made-up book identifier (#20).
     barcode_type = upc_svc.detect_barcode_type(isbn) if isbn else "unknown"
     if barcode_type == "upc":
         upc_code = upc_svc.normalize_upc(isbn)
@@ -697,12 +693,21 @@ async def manual_add(request: Request, _=Depends(require_catalogue_role("editor"
     value_error = None
     promoted = False
     item_id = None
+    review_key = await manual_matches.draft_key(request, form)
+    stored = {}
     with get_db() as db:
         # The duplicate guard and the insert (or the promotion below) share
         # one write lock, taken before the guard reads (G18).
         db.execute("BEGIN IMMEDIATE")
         try:
-            existing = _find_duplicate_item(db, isbn13, upc_code, media_type)
+            if review_key:
+                existing, match = manual_matches.check(db, form, review_key, isbn13, upc_code, media_type, mode)
+                if match:
+                    db.rollback()
+                    return templates.TemplateResponse(request, 'fragments/add_match.html', match,
+                                                      headers={'Cache-Control': 'no-store'})
+            else:
+                existing = _find_duplicate_item(db, isbn13, upc_code, media_type)
             if not existing:
                 with tags_svc.default_tags(form.get("tags") or ""), item_write.default_reading_status(form.get("reading_status") or ""):
                     item_id = item_barcode_edit.restore_legacy_book(db, isbn13, media_type, mode, form.get("reading_status") or "")
@@ -749,6 +754,8 @@ async def manual_add(request: Request, _=Depends(require_catalogue_role("editor"
         if existing and mode != "wishlist":
             require_item_role(db, existing["id"], "editor")
             promoted = item_write.promote_wishlisted(db, existing["id"])
+        if review_key and (existing or item_write.was_restored(item_id)):
+            stored = manual_matches.receipt(db, existing["id"] if existing else item_id)
 
     if value_error:
         return templates.TemplateResponse(
@@ -763,7 +770,7 @@ async def manual_add(request: Request, _=Depends(require_catalogue_role("editor"
         return templates.TemplateResponse(
             request, "fragments/scan_result.html",
             {"status": status, "isbn": code, "title": existing["title"],
-             "item_id": existing["id"]},
+             "item_id": existing["id"], **stored},
         )
 
 
@@ -841,9 +848,12 @@ async def manual_add(request: Request, _=Depends(require_catalogue_role("editor"
             "item_id": item_id,
             "source": "manual",
             "media_type_label": i18n.gettext(MEDIA_TYPES.get(media_type, media_type)), "media_type": media_type,
+            **stored,
         },
     )
     toast_message = f"Added to wishlist: {title[:50]}" if mode == "wishlist" else f"Added: {title[:50]}"
+    if status == 'restored':
+        toast_message = i18n.gettext('Restored from Trash') + ': ' + resp.context.get('title', '')[:50]
     # Say what actually happened. Silently dropping the cover would leave the
     # user with a coverless item and no idea why; the item page can retry it.
     if cover_failed:

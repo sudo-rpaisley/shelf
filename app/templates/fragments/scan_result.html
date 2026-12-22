@@ -39,11 +39,14 @@
         {% elif status == 'added' %}<p class="text-xs text-shelf-muted">{{ _('%(type)s via %(source)s', type=media_type_label, source=source) }}</p>
         {% elif status == 'wishlisted' %}<p class="text-xs text-shelf-muted">{{ _('Added to wishlist') }} · {{ _('%(type)s via %(source)s', type=media_type_label, source=source) }}</p>
         {% elif status == 'promoted' %}<p class="text-xs text-shelf-muted" data-scan-detail>{{ _('Now owned &mdash; was on your wishlist') }}</p>
-        {% elif status == 'duplicate' %}<p class="text-sm text-shelf-muted">{{ _('Already in collection') }}</p>
+        {% elif status == 'duplicate' %}<p class="text-sm text-shelf-muted">{{ _('Already in catalogue') if manual_ownership else _('Already in collection') }}</p>
         {% elif status in ('checked_out', 'returned', 'moved', 'confirmed', 'relocated', 'already_checked_out', 'not_checked_out', 'elsewhere', 'found') %}<p class="text-xs text-shelf-muted" data-scan-detail>{{ message }}</p>
         {% elif status == 'marked_read' %}<p class="text-xs text-shelf-muted">{{ message }}</p>
         {% elif status == 'not_owned' %}<p class="font-medium font-mono" data-scan-title>{{ isbn }}</p><p class="text-sm text-shelf-muted">{{ message }}</p>
         {% else %}<p class="font-medium font-mono">{{ isbn }}</p><p class="text-sm text-shelf-error" data-scan-error>{{ message }}</p>{% if offer_manual %}<button type="button" data-manual-add data-manual-add-title="{{ manual_add_text }}" class="mt-2 px-3 py-1.5 border border-shelf-border rounded-lg text-xs">{{ _('Add it by hand') }}</button>{% endif %}
+        {% endif %}
+        {% if manual_ownership %}
+        <p class="text-sm text-shelf-muted" data-stored-ownership="{{ manual_ownership }}">{% if manual_ownership == 'owned' %}{{ _('Owned') }}{% elif manual_ownership == 'wishlist' %}{{ _('Wishlist') }}{% else %}{{ _('Not owned or wishlisted') }}{% endif %}</p>
         {% endif %}
         {# State and provider remain escaped template inputs, never router HTML. #}
         {% if enrich_status == 'no_lookup' %}<p class="text-xs text-shelf-warning mt-1">{{ _("Added with title only &mdash; the title names console hardware, so no film or game lookup was attempted. Change the type on the item if that's wrong.") }}</p>

@@ -1,0 +1,15 @@
+<div data-add-match="{{ choice }}" class="mt-3 space-y-2 rounded-lg border border-shelf-border p-3 text-sm">
+    <p class="font-medium break-words">{{ title }}</p>
+    {% if restoring %}
+    <p>{{ _('This barcode matches an item in Trash. Restore its saved details, copies and history?') }}</p>
+    {% if upload %}<p>{{ _('The selected image can replace the restored cover.') }}</p>{% endif %}
+    {% else %}
+    <p>{{ _('This barcode matches a wishlist item. Mark it as owned and keep its saved details and cover?') }}</p>
+    {% endif %}
+    <div class="flex flex-wrap gap-2">
+        <button type="button" data-accept-match class="px-3 py-2 bg-shelf-accent text-white rounded-lg">
+            {% if not restoring %}{{ _('Mark as owned') }}{% elif to_owned %}{{ _('Restore as owned') }}{% else %}{{ _('Restore to Wishlist') }}{% endif %}
+        </button>
+        <button type="button" data-cancel-match class="px-3 py-2 bg-shelf-hover rounded-lg">{{ _('Cancel') }}</button>
+    </div>
+</div>

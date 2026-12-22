@@ -3739,3 +3739,39 @@ msgstr "Verifica che edizione e codice a barre corrispondano alla tua copia. Il 
 #: app/templates/fragments/manual_add_form.html:201
 msgid "Save could not be confirmed. Check your library before trying again."
 msgstr "Impossibile confermare il salvataggio. Controlla la tua biblioteca prima di riprovare."
+
+#: app/routers/manual_matches.py:59
+msgid "This match has changed or expired. Check your draft and save again."
+msgstr "Questa corrispondenza è cambiata o è scaduta. Controlla la bozza e salva di nuovo."
+
+#: app/templates/fragments/add_match.html:4
+msgid "This barcode matches an item in Trash. Restore its saved details, copies and history?"
+msgstr "Questo codice a barre corrisponde a un elemento nel cestino. Ripristinare i dati salvati, le copie e la cronologia?"
+
+#: app/templates/fragments/add_match.html:5
+msgid "The selected image can replace the restored cover."
+msgstr "L’immagine selezionata può sostituire la copertina ripristinata."
+
+#: app/templates/fragments/add_match.html:7
+msgid "This barcode matches a wishlist item. Mark it as owned and keep its saved details and cover?"
+msgstr "Questo codice a barre corrisponde a un elemento nella lista desideri. Contrassegnarlo come posseduto mantenendo i dati e la copertina salvati?"
+
+#: app/templates/fragments/add_match.html:11
+msgid "Mark as owned"
+msgstr "Segna come posseduto"
+
+#: app/templates/fragments/add_match.html:11
+msgid "Restore as owned"
+msgstr "Ripristina come posseduto"
+
+#: app/templates/fragments/add_match.html:11
+msgid "Restore to Wishlist"
+msgstr "Ripristina nella lista desideri"
+
+#: app/templates/fragments/manual_add_form.html:193
+msgid "Your last save could not be confirmed. Check your library first. Save again?"
+msgstr "Non è stato possibile confermare l’ultimo salvataggio. Controlla prima la biblioteca. Salvare di nuovo?"
+
+#: app/templates/fragments/scan_result.html:42
+msgid "Already in catalogue"
+msgstr "Già nel catalogo"
