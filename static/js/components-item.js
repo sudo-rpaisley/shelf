@@ -546,15 +546,17 @@ document.addEventListener('alpine:init', function () {
                 window.addEventListener('shelf:manual-add', function (e) {
                     var d = (e && e.detail) ? e.detail : {};
                     var names = ['title', 'authors', 'publisher', 'publish_year', 'series_name'];
+                    if (d.musicFields) names = names.filter(name => d.musicFields.includes(name));
                     if (names.some(name => fields[name].value) && !window.confirm(rootEl.dataset.replace)) return;
-                    if (fields.isbn.value && fields.isbn.value !== suggestedIsbn && d.isbn &&
+                    if (fields.isbn.value && (d.musicFields || fields.isbn.value !== suggestedIsbn) && d.isbn &&
                         fields.isbn.value !== d.isbn && !window.confirm(rootEl.dataset.replaceCode)) return;
                     cancelCopy();
                     self.copiedFrom = self.copyQuery = '';
                     names.forEach(name => { fields[name].value = d[name] || ''; });
                     // A work without an ISBN must not inherit an earlier
-                    // result's edition. Keep a separately scanned barcode.
-                    if (fields.isbn.value === suggestedIsbn || (d.isbn && d.isbn !== fields.isbn.value)) {
+                    // result's edition. A selective music transfer touches
+                    // only checked fields, including the barcode.
+                    if ((!d.musicFields && fields.isbn.value === suggestedIsbn) || (d.isbn && d.isbn !== fields.isbn.value)) {
                         suggestedIsbn = fields.isbn.value = d.isbn || '';
                     }
                     if (d.location_id && !fields.location_id.value) fields.location_id.value = d.location_id;

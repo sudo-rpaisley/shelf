@@ -3795,3 +3795,51 @@ msgstr "Codice a barre non valido"
 #: app/routers/items.py:208 app/routers/items.py:649
 msgid "Choose Collection or Wishlist."
 msgstr "Scegli Collezione o Lista desideri."
+
+#: app/routers/music.py:232 app/services/music_preview.py:40
+msgid "Could not read this link. Use a public HTTPS product page or an exact release link."
+msgstr "Impossibile leggere questo link. Usa una pagina prodotto HTTPS pubblica o il link a una pubblicazione specifica."
+
+#: app/services/music_preview.py:53
+msgid "Use an exact release link, not a release group, artist or master."
+msgstr "Usa il link a una pubblicazione specifica, non a un gruppo di pubblicazioni, a un artista o a un master."
+
+#: app/services/music_preview.py:71
+msgid "Configure a Discogs API token in Settings first."
+msgstr "Prima configura un token API di Discogs nelle impostazioni."
+
+#: app/services/music_preview.py:83
+msgid "Discogs rejected the configured token."
+msgstr "Discogs ha rifiutato il token configurato."
+
+#: app/services/music_preview.py:203
+msgid "No music details found. Try another search or enter the details by hand."
+msgstr "Nessun dato musicale trovato. Prova un’altra ricerca o inserisci i dati a mano."
+
+#: app/templates/add.html:60 app/templates/add.html:71
+msgid "Exact release or shop link"
+msgstr "Link alla pubblicazione specifica o al negozio"
+
+#: app/templates/add.html:75
+msgid "Preview music"
+msgstr "Anteprima musicale"
+
+#: app/templates/fragments/music_preview.html:3
+msgid "Choose a pressing to check its details."
+msgstr "Scegli un’edizione per verificarne i dettagli."
+
+#: app/templates/fragments/music_preview.html:3
+msgid "Select the details to copy. Tracks are shown for comparison only."
+msgstr "Seleziona i dati da copiare. Le tracce sono mostrate solo per il confronto."
+
+#: app/templates/fragments/music_preview.html:14
+msgid "This release does not match your selected format."
+msgstr "Questa pubblicazione non corrisponde al formato selezionato."
+
+#: app/templates/fragments/music_preview.html:18
+msgid "Format unconfirmed. Check your copy before saving."
+msgstr "Formato non confermato. Controlla la tua copia prima di salvare."
+
+#: app/templates/fragments/music_preview.html:23
+msgid "Copy selected details"
+msgstr "Copia i dati selezionati"

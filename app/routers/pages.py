@@ -225,6 +225,7 @@ async def add_page(request: Request, mode: str = "add", _=Depends(require_catalo
             "destinations": destinations, "main_library_id": libraries.DEFAULT_LIBRARY_ID,
             "media_types": MEDIA_TYPES, "locations": locations, "game_platforms": platforms,
             "searchable_types": TITLE_SEARCH_MEDIA_TYPES,
+            "music_types": MUSIC_MEDIA_TYPES,
             "status_label_sets": _status_label_sets(),
             "intake_available": any(t["key"] == "intake" for t in nav.visible_tabs(request.state.user)),
         },

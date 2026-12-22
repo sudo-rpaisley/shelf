@@ -170,8 +170,11 @@ async def _request_json(
     params: dict[str, str] | None = None,
     provider: str = "musicbrainz",
     max_bytes: int | None = None,
+    preview: bool = False,
 ) -> provider_result.ProviderResult:
     options = dict(params=params, headers=_headers(), timeout=15)
+    if preview:
+        options['retries'] = 0  # Add only retries a failed read on explicit submission.
     try:
         if max_bytes is None:
             resp = await outbound.fetch(client, "GET", url, **options)
@@ -209,6 +212,8 @@ async def search_releases(
     catalog_number: str | None = None,
     limit: int = 15,
     max_bytes: int | None = None,
+    medium_format: str | None = None,
+    preview: bool = False,
 ) -> provider_result.ProviderResult:
     """Search exact MusicBrainz *releases*, not release groups.
 
@@ -216,6 +221,9 @@ async def search_releases(
     searches use MusicBrainz's dedicated indexed fields, which is important
     for distinguishing pressings whose visible titles are identical.
     """
+    if preview:
+        query = query.replace('\\', '\\\\').replace('"', '\\"')
+        artist = (artist or '').replace('\\', '\\\\').replace('"', '\\"')
     clauses: list[str] = []
     if barcode:
         clauses.append(f'barcode:"{barcode.strip()}"')
@@ -227,11 +235,14 @@ async def search_releases(
         clauses.append(f'artist:"{artist.strip()}"')
     if not clauses:
         return provider_result.no_match("musicbrainz")
+    if medium_format:
+        clauses.append(f'format:"{medium_format}"')
 
     result = await _request_json(
         client,
         f"{MUSICBRAINZ_BASE}/release/",
         max_bytes=max_bytes,
+        preview=preview,
         params={
             "query": " AND ".join(clauses),
             "fmt": "json",
@@ -242,9 +253,12 @@ async def search_releases(
         return result
     if not isinstance(result.payload, dict):
         return provider_result.transport_failed("musicbrainz")
-    releases = result.payload.get("releases") or []
+    releases = result.payload.get("releases")
+    if preview and (not isinstance(releases, list) or any(
+            not isinstance(r, dict) or not r.get('title') for r in releases)):
+        return provider_result.transport_failed("musicbrainz")
     return result.with_payload([
-        _search_summary(r) for r in releases if isinstance(r, dict)
+        _search_summary(r) for r in releases or [] if isinstance(r, dict)
     ])
 
 
@@ -300,7 +314,7 @@ def _require_track_listing(release: dict) -> None:
 
 async def lookup_release(
     release_id: str, client: httpx.AsyncClient, *, max_bytes: int | None = None,
-    require_track_listing: bool = False,
+    require_track_listing: bool = False, preview: bool = False,
 ) -> provider_result.ProviderResult:
     """Fetch one exact release including media and track recordings."""
     release_id = (release_id or "").strip()
@@ -310,6 +324,7 @@ async def lookup_release(
         client,
         f"{MUSICBRAINZ_BASE}/release/{quote(release_id, safe='')}",
         max_bytes=max_bytes,
+        preview=preview,
         params={"inc": _RELEASE_INCLUDES, "fmt": "json"},
     )
     if not result.found:
@@ -318,6 +333,8 @@ async def lookup_release(
         return provider_result.no_match("musicbrainz")
     if str(result.payload["id"]).casefold() != release_id.casefold():
         return provider_result.no_match("musicbrainz")
+    if preview and not result.payload.get('title'):
+        return provider_result.no_match('musicbrainz')
     if require_track_listing:
         _require_track_listing(result.payload)
     return result.with_payload(normalise_release(result.payload))

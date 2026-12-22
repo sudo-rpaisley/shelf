@@ -16,6 +16,10 @@ release attestation validates this candidate.
 
 ### Added
 
+- Select Cassette or another music format on **Add** to compare pressings
+  without a barcode. Search MusicBrainz or configured Discogs, or preview an
+  exact release or public shop link. Copy selected details into your draft
+  and check them before saving to your collection or wishlist.
 - Choose an editable library when adding an item or a music release. Shelf
   checks access again after lookups and before queued cover updates. Add
   keeps your draft if the library is no longer available or a field needs
