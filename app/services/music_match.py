@@ -112,7 +112,7 @@ def review_key() -> bytes:
 
 
 def fingerprint(user, library_id, item, release) -> str:
-    """Detect same-second edits as well as changes to an unbound release tree."""
+    """Detect same-second edits and changes anywhere in the local release tree."""
     actor = [user[k] for k in ("id", "username", "token_version", "role")]
     state = json.dumps([actor, library_id, dict(item), release], sort_keys=True).encode()
     return hashlib.sha256(state).hexdigest()
@@ -127,10 +127,23 @@ def sign(state: str, release: dict) -> str:
 
 
 def reviewed_release(key: bytes, token: str, state: str) -> dict | None:
-    if not token or len(token) > MAX_REVIEW:
+    if not isinstance(token, str) or not token or len(token) > MAX_REVIEW:
         return None
     try:
         review = jwt.decode(token, key, algorithms=["HS256"], options={"require": ["exp"]})
     except (jwt.InvalidTokenError, RecursionError):
         return None
     return review["release"] if review["state"] == state else None
+
+
+def action_ticket(state: str, action: str) -> str:
+    """Bind a button to the copy and pressing the editor actually saw.
+
+    The action namespace can never match a review's plain state digest. No
+    provider response, local fields or credentials are needed in this form.
+    """
+    return sign(f'action:{action}:{state}', {})
+
+
+def current_action(key: bytes, token: str, state: str, action: str) -> bool:
+    return reviewed_release(key, token, f'action:{action}:{state}') == {}

@@ -3843,3 +3843,28 @@ msgstr "Formato non confermato. Controlla la tua copia prima di salvare."
 #: app/templates/fragments/music_preview.html:23
 msgid "Copy selected details"
 msgstr "Copia i dati selezionati"
+
+#: app/templates/fragments/discogs_choice.html:9
+msgid "Replace the saved Discogs pressing"
+msgstr "Sostituisci l’edizione di Discogs salvata"
+
+#: app/templates/fragments/music_detail.html:12
+#: app/templates/fragments/music_match.html:10
+msgid "Change MusicBrainz release"
+msgstr "Cambia uscita di MusicBrainz"
+
+#: app/templates/fragments/music_match.html:12
+msgid "Refresh keeps your catalogue fields. To switch pressings, review another release below."
+msgstr "L’aggiornamento conserva i campi del catalogo. Per cambiare edizione, esamina un’altra uscita qui sotto."
+
+#: app/templates/fragments/music_match.html:33
+msgid "Release group"
+msgstr "Gruppo di uscite"
+
+#: app/templates/fragments/music_match.html:34
+msgid "Your artwork, format links and Discogs selection will stay with this copy."
+msgstr "La copertina, i collegamenti tra formati e la scelta su Discogs rimarranno associati a questa copia."
+
+#: app/templates/fragments/music_match.html:37
+msgid "Replace the saved MusicBrainz release and its tracks"
+msgstr "Sostituisci l’uscita di MusicBrainz salvata e le relative tracce"

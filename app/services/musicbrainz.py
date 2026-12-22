@@ -173,8 +173,8 @@ async def _request_json(
     preview: bool = False,
 ) -> provider_result.ProviderResult:
     options = dict(params=params, headers=_headers(), timeout=15)
-    if preview:
-        options['retries'] = 0  # Add only retries a failed read on explicit submission.
+    if preview or max_bytes is not None:
+        options['retries'] = 0  # Interactive reviews retry only on explicit submission.
     try:
         if max_bytes is None:
             resp = await outbound.fetch(client, "GET", url, **options)
@@ -313,7 +313,7 @@ def _require_track_listing(release: dict) -> None:
 
 
 async def lookup_release(
-    release_id: str, client: httpx.AsyncClient, *, max_bytes: int | None = None,
+    release_id: str, client: httpx.AsyncClient, *, max_bytes: int | None = 1024 * 1024,
     require_track_listing: bool = False, preview: bool = False,
 ) -> provider_result.ProviderResult:
     """Fetch one exact release including media and track recordings."""
@@ -335,8 +335,8 @@ async def lookup_release(
         return provider_result.no_match("musicbrainz")
     # Release-group evidence belongs *inside* release-group on a pressing.
     # An ID in a group-shaped answer does not establish release identity.
-    if preview and (not result.payload.get('title') or
-                    {'primary-type', 'primary-type-id', 'secondary-types', 'releases', 'release-count'} & result.payload.keys()):
+    if (not isinstance(result.payload.get('title'), str) or not result.payload['title'].strip()
+            or {'primary-type', 'primary-type-id', 'secondary-types', 'releases', 'release-count'} & result.payload.keys()):
         return provider_result.no_match('musicbrainz')
     if require_track_listing:
         _require_track_listing(result.payload)
