@@ -8,11 +8,17 @@ import hashlib
 import hmac
 import json
 import re
+import sqlite3
 import time
+from dataclasses import dataclass
+
+from fastapi import HTTPException
+from fastapi.responses import HTMLResponse
 
 from app import auth, i18n
-from app.routers import add_values
-from app.services import covers, isbn as isbn_svc, item_write, libraries, lists
+from app.config import MEDIA_TYPES
+from app.routers import add_values, items_common
+from app.services import covers, isbn as isbn_svc, item_write, libraries, lists, restore_report
 from app.services.catalogue_security import require_item_role
 
 
@@ -21,10 +27,8 @@ def invalid_image():
         'Choose one JPEG, PNG, GIF or WebP image (100 bytes to 10 MiB), or clear the selection.'))
 
 
-async def reviewed_image(form):
+async def _reviewed_image(form):
     """Read once before the lock. None means an empty control, not an empty file."""
-    if 'add_review' not in form:
-        return None
     upload = form.get('cover')
     if len(form.getlist('cover')) > 1 or any(form.getlist('cover_url')):
         raise invalid_image()
@@ -43,12 +47,19 @@ async def reviewed_image(form):
     return content
 
 
-def draft_key(request, form, content):
+@dataclass(frozen=True)
+class ReviewedDraft:
+    key: bytes | None
+    image: bytes | None
+
+
+async def draft_key(request, form) -> ReviewedDraft | None:
     """Bind the exact draft, including a selected file, before taking the lock."""
     if 'add_review' not in form:
         return None  # Scan, Shelf Fill and existing manual API clients
+    content = await _reviewed_image(form)
     if form.get('add_review') == 'check' and not form.get('isbn', '').strip():
-        return None  # No identity to match. A submitted decision is still checked.
+        return ReviewedDraft(None, content)  # No identity to match; still validate any cover.
     user = request.state.user
     actor = [user.get(k) for k in ('id', 'username', 'role', 'token_version', 'api_token_id')]
     fields = {k: str(form.get(k)) for k in form if k not in ('add_review', 'cover')}
@@ -56,7 +67,7 @@ def draft_key(request, form, content):
     if content is not None:
         image = [len(content), hashlib.sha256(content).hexdigest()]
     data = json.dumps(['manual-match-v1', actor, fields, image], sort_keys=True).encode()
-    return hmac.digest(auth.get_secret_key().encode(), data, 'sha256')
+    return ReviewedDraft(hmac.digest(auth.get_secret_key().encode(), data, 'sha256'), content)
 
 
 def _slots(isbn, upc):
@@ -156,7 +167,7 @@ def receipt(db, item_id):
             'title': row['title'], 'authors': row['authors']}
 
 
-def artwork(path, *, saved=None, failed=False, ignored=False):
+def _artwork(path, *, saved=None, failed=False, ignored=False):
     """Report the observed result, never a provider URL or a promise of queued work."""
     local = None
     if isinstance(path, str) and re.fullmatch(r'covers/[\w.-]+\.(?:jpg|jpeg|png|gif|webp)', path):
@@ -174,3 +185,48 @@ def artwork(path, *, saved=None, failed=False, ignored=False):
     else:
         outcome = 'unavailable' if path else 'missing'
     return {'cover_path': local, 'cover_pending': False, 'manual_cover': outcome, 'ignored_cover': ignored}
+
+
+def saved_without_receipt(status):
+    """Keep the refusal and disclose no item details, but acknowledge admission."""
+    return HTMLResponse('', status_code=status, headers={'Cache-Control': 'no-store', 'X-Shelf-Add': 'saved'})
+
+
+def finish(request, form, *, status, code, media_type, mode, item_id, title, stored, library_ids,
+           cover_path=None, cover_failed=False, ignored=False):
+    """Record history and show the result. Only reviewed Add supplies bindings."""
+    reviewed = library_ids is not None
+    try:
+        current = items_common._log_scan(code, media_type, status, item_id, mode, library_ids=library_ids)
+    except HTTPException as exc:
+        if not reviewed or status == 'duplicate' or exc.status_code not in (403, 404):
+            raise
+        return saved_without_receipt(exc.status_code)
+    except sqlite3.Error:
+        if not reviewed or status == 'duplicate':
+            raise
+        return saved_without_receipt(503)
+
+    existing = status in ('promoted', 'duplicate')
+    card = {'status': status, 'isbn': code, 'item_id': item_id, 'title': title}
+    if not existing:
+        card.update(source='manual', media_type=media_type, media_type_label=i18n.gettext(MEDIA_TYPES.get(media_type, media_type)))
+        if status == 'restored' and not reviewed:
+            card.update(restore_report.restored_card(item_id))
+            if cover_path:
+                card['cover_path'] = cover_path
+        else:
+            card.update(authors=form.get('authors'), cover_path=cover_path)
+    card.update(stored)
+    if reviewed:
+        card.update(_artwork(current['cover_path'], saved=cover_path, failed=cover_failed, ignored=ignored))
+    response = request.app.state.templates.TemplateResponse(
+        request, 'fragments/scan_result.html', card, headers={'Cache-Control': 'no-store'} if reviewed else None)
+    if not existing:
+        message = f'Added to wishlist: {title[:50]}' if mode == 'wishlist' else f'Added: {title[:50]}'
+        if status == 'restored':
+            message = i18n.gettext('Restored from Trash') + ': ' + card['title'][:50]
+        if cover_failed:
+            message += ' — cover could not be saved'
+        response.headers['HX-Trigger'] = items_common._toast_header(message, 'warning' if cover_failed else 'success')
+    return response

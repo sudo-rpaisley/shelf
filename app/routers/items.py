@@ -676,11 +676,12 @@ async def manual_add(request: Request, _=Depends(require_catalogue_role("editor"
     item_id = None
     reviewed = 'add_review' in form
     try:
-        selected = await manual_matches.reviewed_image(form)
+        draft = await manual_matches.draft_key(request, form)
     except ItemValueError as exc:
         return templates.TemplateResponse(request, 'fragments/scan_result.html',
                                           {'status': 'error', 'isbn': isbn, 'message': str(exc)})
-    review_key = manual_matches.draft_key(request, form, selected)
+    review_key = draft.key if draft else None
+    selected = draft.image if draft else None
     stored = {}
     with get_db() as db:
         # The duplicate guard and the insert (or the promotion below) share
@@ -769,30 +770,10 @@ async def manual_add(request: Request, _=Depends(require_catalogue_role("editor"
         )
 
     if existing:
-        code = isbn13 or upc_code or ""
-        status = "promoted" if promoted else "duplicate"
-        if reviewed:
-            try:
-                current = items_common._log_scan(code, media_type, status, existing['id'], mode,
-                                                 library_ids={existing['id']: library_id})
-            except HTTPException as exc:
-                if not promoted or exc.status_code not in (403, 404):
-                    raise
-                return _saved_without_receipt(exc.status_code)
-            except sqlite3.Error:
-                if not promoted:
-                    raise
-                return _saved_without_receipt(503)
-            stored.update(manual_matches.artwork(current['cover_path'], ignored=selected is not None))
-        else:
-            items_common._log_scan(code, media_type, status, existing['id'], mode)
-        return templates.TemplateResponse(
-            request, "fragments/scan_result.html",
-            {"status": status, "isbn": code, "title": existing["title"],
-             "item_id": existing["id"], **stored},
-            headers={'Cache-Control': 'no-store'} if reviewed else None,
-        )
-
+        return manual_matches.finish(
+            request, form, status='promoted' if promoted else 'duplicate', code=isbn13 or upc_code or '',
+            media_type=media_type, mode=mode, item_id=existing['id'], title=existing['title'], stored=stored,
+            library_ids={existing['id']: library_id} if reviewed else None, ignored=selected is not None)
 
     status = restore_report.restored_status(
         item_id, "wishlisted" if mode == "wishlist" else "added")
@@ -845,7 +826,7 @@ async def manual_add(request: Request, _=Depends(require_catalogue_role("editor"
                     cover_failed = True
     except HTTPException as exc:
         if reviewed and exc.status_code in (403, 404):
-            return _saved_without_receipt(exc.status_code)
+            return manual_matches.saved_without_receipt(exc.status_code)
         raise
     except Exception:
         # Exception text may include a signed image URL or credentials.
@@ -856,56 +837,10 @@ async def manual_add(request: Request, _=Depends(require_catalogue_role("editor"
         with suppress(OSError):
             staged_path.unlink(missing_ok=True)
 
-    try:
-        current = items_common._log_scan(isbn13 or upc_code or '', media_type, status, item_id, mode,
-                                         library_ids=cover_bindings if reviewed else None)
-        if reviewed:
-            stored.update(manual_matches.artwork(current['cover_path'], saved=cover_path, failed=cover_failed))
-    except HTTPException as exc:
-        if reviewed and exc.status_code in (403, 404):
-            return _saved_without_receipt(exc.status_code)
-        raise
-    except sqlite3.Error:
-        if not reviewed:
-            raise
-        return _saved_without_receipt(503)
-
-    resp = templates.TemplateResponse(
-        request, "fragments/scan_result.html",
-        {
-            "status": status,
-            "isbn": isbn13 or upc_code or "",
-            # A restored row shows its stored title and authors; an
-            # explicitly uploaded cover still wins over the stored one.
-            **({"title": title, "authors": form.get("authors"),
-                "cover_path": cover_path}
-               if status != "restored" or reviewed
-               else {**restore_report.restored_card(item_id),
-                     **({"cover_path": cover_path} if cover_path else {})}),
-            "item_id": item_id,
-            "source": "manual",
-            "media_type_label": i18n.gettext(MEDIA_TYPES.get(media_type, media_type)), "media_type": media_type,
-            **stored,
-        },
-    )
-    if reviewed:
-        resp.headers['Cache-Control'] = 'no-store'
-    toast_message = f"Added to wishlist: {title[:50]}" if mode == "wishlist" else f"Added: {title[:50]}"
-    if status == 'restored':
-        toast_message = i18n.gettext('Restored from Trash') + ': ' + resp.context.get('title', '')[:50]
-    # Say what actually happened. Silently dropping the cover would leave the
-    # user with a coverless item and no idea why; the item page can retry it.
-    if cover_failed:
-        toast_message += " — cover could not be saved"
-    resp.headers["HX-Trigger"] = items_common._toast_header(
-        toast_message, "warning" if cover_failed else "success"
-    )
-    return resp
-
-
-def _saved_without_receipt(status):
-    """Keep the refusal and disclose no item details, but acknowledge admission."""
-    return HTMLResponse('', status_code=status, headers={'Cache-Control': 'no-store', 'X-Shelf-Add': 'saved'})
+    return manual_matches.finish(
+        request, form, status=status, code=isbn13 or upc_code or '', media_type=media_type, mode=mode,
+        item_id=item_id, title=title, stored=stored, library_ids=cover_bindings if reviewed else None,
+        cover_path=cover_path, cover_failed=cover_failed)
 
 
 @router.get("/items/suggest")
