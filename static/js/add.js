@@ -75,6 +75,7 @@
     const edits = ['input', 'change', 'reset', 'shelf:reviewed', 'shelf:copied'];
     const panel = entry?.querySelector('[data-match-panel]');
     let uncertain = false;
+    let resettingAfterSave = false;
     if (panel) {
         const form = panel.closest('form');
         // Any change withdraws the choice, even if the old value is typed
@@ -172,14 +173,17 @@
                 // keeps them beside the search, outside the reset boundary.
                 const format = fields.media_type?.value;
                 const game = fields.platform?.value;
-                save.form.reset();
+                resettingAfterSave = true;
+                try { save.form.reset(); } finally { resettingAfterSave = false; }
                 if (fields.media_type) fields.media_type.value = format;
                 if (fields.platform) fields.platform.value = game;
             } else if (save.cover && fields.cover.files[0] === save.cover) {
                 // The submitted file belongs to the saved item, even if
                 // the next format was chosen before the next result.
                 fields.cover.value = '';
-                if (entry) fields.cover.dispatchEvent(new Event('change', {bubbles: true}));
+                // This is not a new edit. A change event would cancel a
+                // barcode scan or photo chooser opened for the next item.
+                if (entry) releasePreview();
             }
         }
     });
@@ -364,16 +368,18 @@
     const photo = entry.querySelector('[data-cover-photo]');
     let url = null;
     let picker = null;
-    function release() {
+    function cancelPicker() {
         picker?.remove();
         picker = null;
+    }
+    function releasePreview() {
         target.replaceChildren();
         warning.hidden = clear.hidden = true;
         if (url) URL.revokeObjectURL(url);
         url = null;
     }
     function showCover() {
-        release();
+        releasePreview();
         const file = cover.files[0];
         if (!file) return;
         clear.hidden = false;
@@ -401,20 +407,29 @@
             warning.hidden = false;
         }
     }
-    cover.addEventListener('change', showCover);
+    cover.addEventListener('change', () => {
+        cancelPicker();
+        showCover();
+    });
     clear.addEventListener('click', () => {
         cover.value = '';
         cover.dispatchEvent(new Event('change', {bubbles: true}));
         cover.focus();
     });
-    cover.form.addEventListener('reset', () => queueMicrotask(showCover));
-    window.addEventListener('pagehide', release);
+    cover.form.addEventListener('reset', () => {
+        if (!resettingAfterSave) cancelPicker();
+        queueMicrotask(showCover);
+    });
+    window.addEventListener('pagehide', () => {
+        cancelPicker();
+        releasePreview();
+    });
     window.addEventListener('pageshow', showCover);
     if ('capture' in cover) {
         photo.hidden = false;
         photo.addEventListener('click', () => {
             stop();
-            picker?.remove();
+            cancelPicker();
             const camera = picker = document.createElement('input');
             camera.type = 'file';
             camera.accept = 'image/*';
@@ -422,18 +437,18 @@
             camera.hidden = true;
             entry.append(camera);
             camera.addEventListener('change', () => {
-                if (picker !== camera || !camera.files.length) return;
+                if (picker !== camera) return;
+                if (!camera.files.length) return cancelPicker();
                 try {
                     cover.files = camera.files;
                     cover.dispatchEvent(new Event('change', {bubbles: true}));
                 } catch {
-                    camera.remove();
+                    cancelPicker();
                     warning.hidden = false;
                 }
             });
             camera.addEventListener('cancel', () => {
-                if (picker === camera) picker = null;
-                camera.remove();
+                if (picker === camera) cancelPicker();
             });
             camera.click();
         });

@@ -211,3 +211,56 @@ def test_add_artwork_late_acknowledgement(isolated_sort_session, replace, respon
         expect(image).to_have_count(0)
         assert not page.evaluate('activePreviews.size')
     assert len(held) == 1
+
+
+@pytest.mark.parametrize('capture', ['photo', 'photo-first', 'barcode'])
+@pytest.mark.parametrize('response', ['added', 'refusal'])
+def test_add_artwork_receipt_preserves_open_capture(isolated_sort_session, capture, response):
+    server, page = isolated_sort_session
+    page.add_init_script("if (!('capture' in HTMLInputElement.prototype)) Object.defineProperty(HTMLInputElement.prototype, 'capture', {value: ''})")
+    form, cover, image = draft(server, page)
+    held = []
+    page.route(MANUAL, lambda route: held.append(route))
+    cover.set_input_files(FIRST)
+    expect(image).to_have_js_property('naturalWidth', 6)
+    with page.expect_request(MANUAL):
+        form.locator('button[type=submit]').click()
+    title = form.locator('[name=title]')
+    if capture != 'photo-first':
+        title.fill('Next draft')
+    if capture == 'barcode':
+        page.evaluate('''() => {
+            window.createBarcodeScanner = options => {
+                window.decodeNext = options.onDecode;
+                return {engine: 'zxing', start: async () => {}, stop() { window.stoppedNext = true; }};
+            };
+        }''')
+        page.locator('#add-camera').click()
+        expect(page.locator('#add-preview')).to_be_visible()
+    else:
+        with page.expect_file_chooser() as opened:
+            form.get_by_role('button', name='Take photo').press('Enter')
+        chooser = opened.value
+    if response == 'added':
+        held[0].fulfill(content_type='text/html', body=(
+            '<div class="scan-result" data-scan-status="added" data-scan-item-id="1">Saved</div>'))
+        expect(page.locator('#scan-results')).to_have_text('Saved')
+    else:
+        held[0].fulfill(status=404, headers={'X-Shelf-Add': 'saved'})
+        expect(form.locator('[data-add-error]')).to_contain_text('Item saved.')
+    expect(title).to_have_value('' if capture == 'photo-first' else 'Next draft')
+    expect(cover).to_have_value('')
+    expect(image).to_have_count(0)
+    assert not page.evaluate('activePreviews.size')
+    if capture == 'barcode':
+        expect(page.locator('#add-preview')).to_be_visible()
+        assert not page.evaluate('window.stoppedNext')
+        page.evaluate("decodeNext('085391163121')")
+        expect(form.locator('[name=isbn]')).to_have_value('085391163121')
+        assert page.evaluate('window.stoppedNext')
+    else:
+        assert chooser.element.evaluate('el => el.isConnected')
+        chooser.set_files(SECOND)
+        expect(image).to_have_js_property('naturalWidth', 9)
+        assert cover.evaluate('el => el.files[0].size') == len(SECOND['buffer'])
+    assert len(held) == 1
