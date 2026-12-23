@@ -28,8 +28,10 @@
         </article>{% endfor %}
     </section>{% elif (q or artist or barcode or catalog_number) and not error %}<p class="text-center text-shelf-muted py-10">{{ _('No releases found. Try a broader title/artist search or the catalogue number printed on the release.') }}</p>{% endif %}
     {% if items is defined %}
+    {# Bind replacement controls before the browser can follow a plain link
+       and discard the independent, unfinished MusicBrainz form above. #}
     <section id="music-catalogue" aria-labelledby="music-catalogue-title"
-             hx-target="this" hx-select="#music-catalogue" hx-swap="outerHTML show:top" hx-sync="this:replace">
+             hx-target="this" hx-select="#music-catalogue" hx-swap="outerHTML show:top settle:0ms" hx-sync="this:replace">
         <div class="flex flex-wrap items-center justify-between gap-4 mb-3">
             <h2 id="music-catalogue-title" class="text-lg font-semibold">{{ _('Your music') }}</h2>
             <span class="text-sm text-shelf-muted">{{ _('%(count)s shown', count=items|length) }}</span>
