@@ -674,7 +674,14 @@ async def manual_add(request: Request, _=Depends(require_catalogue_role("editor"
     value_error = None
     promoted = False
     item_id = None
-    review_key = await manual_matches.draft_key(request, form)
+    reviewed = 'add_review' in form
+    try:
+        draft = await manual_matches.draft_key(request, form)
+    except ItemValueError as exc:
+        return templates.TemplateResponse(request, 'fragments/scan_result.html',
+                                          {'status': 'error', 'isbn': isbn, 'message': str(exc)})
+    review_key = draft.key if draft else None
+    selected = draft.image if draft else None
     stored = {}
     with get_db() as db:
         # The duplicate guard and the insert (or the promotion below) share
@@ -695,6 +702,11 @@ async def manual_add(request: Request, _=Depends(require_catalogue_role("editor"
                 if existing:
                     add_values.check_destination(db, existing['id'], library_id)
             if not existing:
+                # Live duplicates and promotions never replace a cover. For an
+                # insert or confirmed restore, refuse an unusable selection
+                # before admission rather than substituting an ISBN lookup.
+                if selected is not None and not covers.validate_uploaded_cover(selected):
+                    raise manual_matches.invalid_image()
                 with tags_svc.default_tags(form.get("tags") or ""), item_write.default_reading_status(form.get("reading_status") or ""):
                     item_id = item_barcode_edit.restore_legacy_book(db, isbn13, media_type, mode, form.get("reading_status") or "")
                     if item_id:
@@ -758,15 +770,10 @@ async def manual_add(request: Request, _=Depends(require_catalogue_role("editor"
         )
 
     if existing:
-        code = isbn13 or upc_code or ""
-        status = "promoted" if promoted else "duplicate"
-        items_common._log_scan(code, media_type, status, existing["id"], mode)
-        return templates.TemplateResponse(
-            request, "fragments/scan_result.html",
-            {"status": status, "isbn": code, "title": existing["title"],
-             "item_id": existing["id"], **stored},
-        )
-
+        return manual_matches.finish(
+            request, form, status='promoted' if promoted else 'duplicate', code=isbn13 or upc_code or '',
+            media_type=media_type, mode=mode, item_id=existing['id'], title=existing['title'], stored=stored,
+            library_ids={existing['id']: library_id} if reviewed else None, ignored=selected is not None)
 
     status = restore_report.restored_status(
         item_id, "wishlisted" if mode == "wishlist" else "added")
@@ -787,9 +794,9 @@ async def manual_add(request: Request, _=Depends(require_catalogue_role("editor"
     staged_key = f"pending_{uuid4().hex}"
     staged_path = covers.COVERS_DIR / f"{staged_key}.jpg"
     try:
-        cover_content = None
+        cover_content = selected
         cover_file = form.get("cover")
-        if cover_file and hasattr(cover_file, "read"):
+        if not reviewed and cover_file and hasattr(cover_file, "read"):
             content = await cover_file.read(covers.MAX_COVER_SIZE + 1)
             if content and covers.validate_uploaded_cover(content):
                 cover_content = content
@@ -805,6 +812,8 @@ async def manual_add(request: Request, _=Depends(require_catalogue_role("editor"
                     downloaded = await covers.download_cover(staged_key, isbn13, None, None, client)
                 if downloaded and staged_path.is_file():
                     cover_content = staged_path.read_bytes()
+                elif reviewed and downloaded:
+                    cover_failed = True
 
         if cover_content is not None:
             with get_db() as db:
@@ -813,49 +822,25 @@ async def manual_add(request: Request, _=Depends(require_catalogue_role("editor"
                 cover_path = covers.save_uploaded_cover(item_id, cover_content, db=db)
                 if cover_path:
                     update_item_fields(db, item_id, {"cover_path": cover_path, "cover_edition_isbn": None, "cover_edition_language": None})
-    except HTTPException:
+                elif reviewed:
+                    cover_failed = True
+    except HTTPException as exc:
+        if reviewed and exc.status_code in (403, 404):
+            return manual_matches.saved_without_receipt(exc.status_code)
         raise
     except Exception:
-        logger.warning(
-            "manual add %s: cover could not be saved", item_id, exc_info=True
-        )
+        # Exception text may include a signed image URL or credentials.
+        logger.warning("manual add %s: cover could not be saved", item_id)
         cover_path = None
         cover_failed = True
     finally:
         with suppress(OSError):
             staged_path.unlink(missing_ok=True)
 
-    items_common._log_scan(isbn13 or upc_code or "", media_type, status, item_id, mode)
-
-    resp = templates.TemplateResponse(
-        request, "fragments/scan_result.html",
-        {
-            "status": status,
-            "isbn": isbn13 or upc_code or "",
-            # A restored row shows its stored title and authors; an
-            # explicitly uploaded cover still wins over the stored one.
-            **({"title": title, "authors": form.get("authors"),
-                "cover_path": cover_path}
-               if status != "restored"
-               else {**restore_report.restored_card(item_id),
-                     **({"cover_path": cover_path} if cover_path else {})}),
-            "item_id": item_id,
-            "source": "manual",
-            "media_type_label": i18n.gettext(MEDIA_TYPES.get(media_type, media_type)), "media_type": media_type,
-            **stored,
-        },
-    )
-    toast_message = f"Added to wishlist: {title[:50]}" if mode == "wishlist" else f"Added: {title[:50]}"
-    if status == 'restored':
-        toast_message = i18n.gettext('Restored from Trash') + ': ' + resp.context.get('title', '')[:50]
-    # Say what actually happened. Silently dropping the cover would leave the
-    # user with a coverless item and no idea why; the item page can retry it.
-    if cover_failed:
-        toast_message += " — cover could not be saved"
-    resp.headers["HX-Trigger"] = items_common._toast_header(
-        toast_message, "warning" if cover_failed else "success"
-    )
-    return resp
+    return manual_matches.finish(
+        request, form, status=status, code=isbn13 or upc_code or '', media_type=media_type, mode=mode,
+        item_id=item_id, title=title, stored=stored, library_ids=cover_bindings if reviewed else None,
+        cover_path=cover_path, cover_failed=cover_failed)
 
 
 @router.get("/items/suggest")

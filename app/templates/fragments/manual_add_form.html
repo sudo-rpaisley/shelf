@@ -168,9 +168,19 @@
             </div>
             {% endif %}
             <div>
-                <label class="text-xs text-shelf-muted">{{ _('Cover image (optional)') }}</label>
+                <label {% if add_entry %}for="add-cover" {% endif %}class="text-xs text-shelf-muted">{{ _('Cover image (optional)') }}</label>
                 <input type="file" name="cover" accept="image/*" aria-label="{{ _('Cover image (optional)') }}"
+                       {% if add_entry %}id="add-cover" aria-describedby="add-cover-help"{% endif %}
                        class="block w-full text-sm text-shelf-muted file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-sm file:bg-shelf-hover file:text-shelf-text hover:file:bg-shelf-border mt-1">
+                {% if add_entry %}
+                <p id="add-cover-help" class="mt-1 text-xs text-shelf-muted">{{ _('Preview on this device before saving. JPEG, PNG, GIF or WebP, up to 10 MiB.') }}</p>
+                <div class="flex flex-wrap items-center gap-2 mt-2 text-sm">
+                    <span data-cover-preview data-alt="{{ _('Selected cover preview') }}"></span>
+                    <button type="button" data-cover-photo hidden class="px-3 py-2 rounded-lg bg-shelf-hover">{{ _('Take photo') }}</button>
+                    <button type="button" data-clear-cover hidden class="px-3 py-2 rounded-lg bg-shelf-hover">{{ _('Clear selected image') }}</button>
+                </div>
+                <p role="status" data-preview-error hidden class="mt-1 text-sm text-shelf-warning">{{ _('Could not preview this image. Check the file or choose another.') }}</p>
+                {% endif %}
             </div>
             <p role="alert" data-add-error="{{ _('Save could not be confirmed. Check your library before trying again.') }}"
                class="text-sm text-shelf-error" hidden></p>
@@ -190,6 +200,7 @@
                 {% endif %}
             </div>
             {% if add_entry %}<div data-match-panel aria-live="polite"
+                data-saved="{{ _('Item saved. The receipt is unavailable. Check the item in your library before adding anything else.') }}"
                 data-retry="{{ _('Your last save could not be confirmed. Check your library first. Save again?') }}"></div>{% endif %}
         </form>
     </div>

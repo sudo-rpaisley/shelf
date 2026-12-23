@@ -404,7 +404,8 @@ _SCAN_LOG_PRUNE_INTERVAL = 3600  # seconds between prune checks
 
 _scan_log_last_prune: float = float("-inf")  # -inf triggers prune on first call
 
-def _log_scan(isbn: str, media_type: str, result: str, item_id: int | None = None, mode: str = "add"):
+def _log_scan(isbn: str, media_type: str, result: str, item_id: int | None = None, mode: str = "add", *,
+              library_ids=None):
     import time
     from app.services import scan_history
 
@@ -412,6 +413,10 @@ def _log_scan(isbn: str, media_type: str, result: str, item_id: int | None = Non
     with get_db() as db:
         db.execute('BEGIN IMMEDIATE')
         catalogue_security.recheck_writer(db)
+        if library_ids is not None:
+            # Reviewed Add may have waited for a cover and for this lock.
+            # Bind both the history entry and its receipt to the original library.
+            authorize_item_targets(db, [item_id], library_ids=library_ids)
         scan_history.record_scan(db, isbn, media_type, result, item_id, mode)
         now = time.monotonic()
         if now - _scan_log_last_prune >= _SCAN_LOG_PRUNE_INTERVAL:
@@ -420,6 +425,8 @@ def _log_scan(isbn: str, media_type: str, result: str, item_id: int | None = Non
                 "DELETE FROM scan_log WHERE created_at < datetime('now', ?)",
                 (f"-{_SCAN_LOG_RETENTION_DAYS} days",),
             )
+        if library_ids is not None:
+            return require_item_role(db, item_id, 'viewer')
 
 
 # Values are the funnel's job: `item_write.validate_item_fields` refuses an

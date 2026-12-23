@@ -3868,3 +3868,51 @@ msgstr "La copertina, i collegamenti tra formati e la scelta su Discogs rimarran
 #: app/templates/fragments/music_match.html:37
 msgid "Replace the saved MusicBrainz release and its tracks"
 msgstr "Sostituisci l’uscita di MusicBrainz salvata e le relative tracce"
+
+#: app/routers/manual_matches.py:21
+msgid "Choose one JPEG, PNG, GIF or WebP image (100 bytes to 10 MiB), or clear the selection."
+msgstr "Scegli una sola immagine JPEG, PNG, GIF o WebP (da 100 byte a 10 MiB) oppure cancella la selezione."
+
+#: app/templates/fragments/manual_add_form.html:176
+msgid "Preview on this device before saving. JPEG, PNG, GIF or WebP, up to 10 MiB."
+msgstr "Anteprima su questo dispositivo prima del salvataggio. JPEG, PNG, GIF o WebP fino a 10 MiB."
+
+#: app/templates/fragments/manual_add_form.html:178
+msgid "Selected cover preview"
+msgstr "Anteprima della copertina selezionata"
+
+#: app/templates/fragments/manual_add_form.html:180
+msgid "Clear selected image"
+msgstr "Cancella l’immagine selezionata"
+
+#: app/templates/fragments/manual_add_form.html:182
+msgid "Could not preview this image. Check the file or choose another."
+msgstr "Impossibile visualizzare l’anteprima. Controlla il file o scegli un’altra immagine."
+
+#: app/templates/fragments/manual_add_form.html:203
+msgid "Item saved. The receipt is unavailable. Check the item in your library before adding anything else."
+msgstr "Elemento salvato. Il riepilogo non è disponibile. Controlla l’elemento nella biblioteca prima di aggiungere altro."
+
+#: app/templates/fragments/scan_result.html:54
+msgid "The selected image was not applied."
+msgstr "L’immagine selezionata non è stata applicata."
+
+#: app/templates/fragments/scan_result.html:55
+msgid "Cover saved."
+msgstr "Copertina salvata."
+
+#: app/templates/fragments/scan_result.html:56
+msgid "Existing cover kept."
+msgstr "Copertina esistente mantenuta."
+
+#: app/templates/fragments/scan_result.html:57
+msgid "Item saved, but the cover could not be saved. Open the item to try again."
+msgstr "Elemento salvato, ma non è stato possibile salvare la copertina. Apri l’elemento per riprovare."
+
+#: app/templates/fragments/scan_result.html:58
+msgid "The saved cover is unavailable. Open the item to check it."
+msgstr "La copertina salvata non è disponibile. Apri l’elemento per controllare."
+
+#: app/templates/fragments/scan_result.html:59
+msgid "No cover. Open the item to choose one."
+msgstr "Nessuna copertina. Apri l’elemento per sceglierne una."
