@@ -3868,3 +3868,51 @@ msgstr "此副本将保留原有的封面、格式关联和所选的 Discogs 版
 #: app/templates/fragments/music_match.html:37
 msgid "Replace the saved MusicBrainz release and its tracks"
 msgstr "替换已保存的 MusicBrainz 发行版及其曲目"
+
+#: app/routers/manual_matches.py:21
+msgid "Choose one JPEG, PNG, GIF or WebP image (100 bytes to 10 MiB), or clear the selection."
+msgstr "请选择一张 JPEG、PNG、GIF 或 WebP 图片（100 字节至 10 MiB），或清除所选图片。"
+
+#: app/templates/fragments/manual_add_form.html:176
+msgid "Preview on this device before saving. JPEG, PNG, GIF or WebP, up to 10 MiB."
+msgstr "保存前可在此设备上预览。支持 JPEG、PNG、GIF 或 WebP，最大 10 MiB。"
+
+#: app/templates/fragments/manual_add_form.html:178
+msgid "Selected cover preview"
+msgstr "所选封面预览"
+
+#: app/templates/fragments/manual_add_form.html:180
+msgid "Clear selected image"
+msgstr "清除所选图片"
+
+#: app/templates/fragments/manual_add_form.html:182
+msgid "Could not preview this image. Check the file or choose another."
+msgstr "无法预览此图片。请检查文件或选择其他图片。"
+
+#: app/templates/fragments/manual_add_form.html:203
+msgid "Item saved. The receipt is unavailable. Check the item in your library before adding anything else."
+msgstr "条目已保存，暂时无法显示回执。请先在馆藏中核对该条目，再继续添加。"
+
+#: app/templates/fragments/scan_result.html:54
+msgid "The selected image was not applied."
+msgstr "未应用所选图片。"
+
+#: app/templates/fragments/scan_result.html:55
+msgid "Cover saved."
+msgstr "封面已保存。"
+
+#: app/templates/fragments/scan_result.html:56
+msgid "Existing cover kept."
+msgstr "已保留原有封面。"
+
+#: app/templates/fragments/scan_result.html:57
+msgid "Item saved, but the cover could not be saved. Open the item to try again."
+msgstr "条目已保存，但封面保存失败。请打开该条目重试。"
+
+#: app/templates/fragments/scan_result.html:58
+msgid "The saved cover is unavailable. Open the item to check it."
+msgstr "已保存的封面不可用。请打开条目查看。"
+
+#: app/templates/fragments/scan_result.html:59
+msgid "No cover. Open the item to choose one."
+msgstr "暂无封面。请打开条目选择封面。"

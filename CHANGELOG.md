@@ -16,6 +16,10 @@ release attestation validates this candidate.
 
 ### Added
 
+- Preview or clear a cover on **Add**, or take a photo on supported phones.
+  An invalid upload keeps your draft for correction. The receipt tells you
+  whether Shelf saved the cover, kept an existing one or needs your help.
+  Open the item to retry the cover after a failed download.
 - Open **Change MusicBrainz release** on a music item to review another
   pressing and confirm the switch. Refresh keeps your catalogue edits and
   blank fields. Shelf rechecks your copy before saving and asks for

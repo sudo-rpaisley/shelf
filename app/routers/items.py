@@ -674,7 +674,13 @@ async def manual_add(request: Request, _=Depends(require_catalogue_role("editor"
     value_error = None
     promoted = False
     item_id = None
-    review_key = await manual_matches.draft_key(request, form)
+    reviewed = 'add_review' in form
+    try:
+        selected = await manual_matches.reviewed_image(form)
+    except ItemValueError as exc:
+        return templates.TemplateResponse(request, 'fragments/scan_result.html',
+                                          {'status': 'error', 'isbn': isbn, 'message': str(exc)})
+    review_key = manual_matches.draft_key(request, form, selected)
     stored = {}
     with get_db() as db:
         # The duplicate guard and the insert (or the promotion below) share
@@ -695,6 +701,11 @@ async def manual_add(request: Request, _=Depends(require_catalogue_role("editor"
                 if existing:
                     add_values.check_destination(db, existing['id'], library_id)
             if not existing:
+                # Live duplicates and promotions never replace a cover. For an
+                # insert or confirmed restore, refuse an unusable selection
+                # before admission rather than substituting an ISBN lookup.
+                if selected is not None and not covers.validate_uploaded_cover(selected):
+                    raise manual_matches.invalid_image()
                 with tags_svc.default_tags(form.get("tags") or ""), item_write.default_reading_status(form.get("reading_status") or ""):
                     item_id = item_barcode_edit.restore_legacy_book(db, isbn13, media_type, mode, form.get("reading_status") or "")
                     if item_id:
@@ -760,11 +771,26 @@ async def manual_add(request: Request, _=Depends(require_catalogue_role("editor"
     if existing:
         code = isbn13 or upc_code or ""
         status = "promoted" if promoted else "duplicate"
-        items_common._log_scan(code, media_type, status, existing["id"], mode)
+        if reviewed:
+            try:
+                current = items_common._log_scan(code, media_type, status, existing['id'], mode,
+                                                 library_ids={existing['id']: library_id})
+            except HTTPException as exc:
+                if not promoted or exc.status_code not in (403, 404):
+                    raise
+                return _saved_without_receipt(exc.status_code)
+            except sqlite3.Error:
+                if not promoted:
+                    raise
+                return _saved_without_receipt(503)
+            stored.update(manual_matches.artwork(current['cover_path'], ignored=selected is not None))
+        else:
+            items_common._log_scan(code, media_type, status, existing['id'], mode)
         return templates.TemplateResponse(
             request, "fragments/scan_result.html",
             {"status": status, "isbn": code, "title": existing["title"],
              "item_id": existing["id"], **stored},
+            headers={'Cache-Control': 'no-store'} if reviewed else None,
         )
 
 
@@ -787,9 +813,9 @@ async def manual_add(request: Request, _=Depends(require_catalogue_role("editor"
     staged_key = f"pending_{uuid4().hex}"
     staged_path = covers.COVERS_DIR / f"{staged_key}.jpg"
     try:
-        cover_content = None
+        cover_content = selected
         cover_file = form.get("cover")
-        if cover_file and hasattr(cover_file, "read"):
+        if not reviewed and cover_file and hasattr(cover_file, "read"):
             content = await cover_file.read(covers.MAX_COVER_SIZE + 1)
             if content and covers.validate_uploaded_cover(content):
                 cover_content = content
@@ -805,6 +831,8 @@ async def manual_add(request: Request, _=Depends(require_catalogue_role("editor"
                     downloaded = await covers.download_cover(staged_key, isbn13, None, None, client)
                 if downloaded and staged_path.is_file():
                     cover_content = staged_path.read_bytes()
+                elif reviewed and downloaded:
+                    cover_failed = True
 
         if cover_content is not None:
             with get_db() as db:
@@ -813,19 +841,34 @@ async def manual_add(request: Request, _=Depends(require_catalogue_role("editor"
                 cover_path = covers.save_uploaded_cover(item_id, cover_content, db=db)
                 if cover_path:
                     update_item_fields(db, item_id, {"cover_path": cover_path, "cover_edition_isbn": None, "cover_edition_language": None})
-    except HTTPException:
+                elif reviewed:
+                    cover_failed = True
+    except HTTPException as exc:
+        if reviewed and exc.status_code in (403, 404):
+            return _saved_without_receipt(exc.status_code)
         raise
     except Exception:
-        logger.warning(
-            "manual add %s: cover could not be saved", item_id, exc_info=True
-        )
+        # Exception text may include a signed image URL or credentials.
+        logger.warning("manual add %s: cover could not be saved", item_id)
         cover_path = None
         cover_failed = True
     finally:
         with suppress(OSError):
             staged_path.unlink(missing_ok=True)
 
-    items_common._log_scan(isbn13 or upc_code or "", media_type, status, item_id, mode)
+    try:
+        current = items_common._log_scan(isbn13 or upc_code or '', media_type, status, item_id, mode,
+                                         library_ids=cover_bindings if reviewed else None)
+        if reviewed:
+            stored.update(manual_matches.artwork(current['cover_path'], saved=cover_path, failed=cover_failed))
+    except HTTPException as exc:
+        if reviewed and exc.status_code in (403, 404):
+            return _saved_without_receipt(exc.status_code)
+        raise
+    except sqlite3.Error:
+        if not reviewed:
+            raise
+        return _saved_without_receipt(503)
 
     resp = templates.TemplateResponse(
         request, "fragments/scan_result.html",
@@ -836,7 +879,7 @@ async def manual_add(request: Request, _=Depends(require_catalogue_role("editor"
             # explicitly uploaded cover still wins over the stored one.
             **({"title": title, "authors": form.get("authors"),
                 "cover_path": cover_path}
-               if status != "restored"
+               if status != "restored" or reviewed
                else {**restore_report.restored_card(item_id),
                      **({"cover_path": cover_path} if cover_path else {})}),
             "item_id": item_id,
@@ -845,6 +888,8 @@ async def manual_add(request: Request, _=Depends(require_catalogue_role("editor"
             **stored,
         },
     )
+    if reviewed:
+        resp.headers['Cache-Control'] = 'no-store'
     toast_message = f"Added to wishlist: {title[:50]}" if mode == "wishlist" else f"Added: {title[:50]}"
     if status == 'restored':
         toast_message = i18n.gettext('Restored from Trash') + ': ' + resp.context.get('title', '')[:50]
@@ -856,6 +901,11 @@ async def manual_add(request: Request, _=Depends(require_catalogue_role("editor"
         toast_message, "warning" if cover_failed else "success"
     )
     return resp
+
+
+def _saved_without_receipt(status):
+    """Keep the refusal and disclose no item details, but acknowledge admission."""
+    return HTMLResponse('', status_code=status, headers={'Cache-Control': 'no-store', 'X-Shelf-Add': 'saved'})
 
 
 @router.get("/items/suggest")

@@ -7,6 +7,7 @@ preview, refusal or cancellation writes an item, scan log or pending record.
 import hashlib
 import hmac
 import json
+import re
 import time
 
 from app import auth, i18n
@@ -15,7 +16,34 @@ from app.services import covers, isbn as isbn_svc, item_write, libraries, lists
 from app.services.catalogue_security import require_item_role
 
 
-async def draft_key(request, form):
+def invalid_image():
+    return item_write.ItemValueError(i18n.gettext(
+        'Choose one JPEG, PNG, GIF or WebP image (100 bytes to 10 MiB), or clear the selection.'))
+
+
+async def reviewed_image(form):
+    """Read once before the lock. None means an empty control, not an empty file."""
+    if 'add_review' not in form:
+        return None
+    upload = form.get('cover')
+    if len(form.getlist('cover')) > 1 or any(form.getlist('cover_url')):
+        raise invalid_image()
+    if not upload:
+        return None
+    if not hasattr(upload, 'read'):
+        raise invalid_image()
+    if not upload.filename and not upload.size:
+        return None
+    try:
+        content = await upload.read(covers.MAX_COVER_SIZE + 1)
+    except (OSError, ValueError):
+        raise invalid_image() from None
+    if len(content) != upload.size or len(content) > covers.MAX_COVER_SIZE:
+        raise invalid_image()
+    return content
+
+
+def draft_key(request, form, content):
     """Bind the exact draft, including a selected file, before taking the lock."""
     if 'add_review' not in form:
         return None  # Scan, Shelf Fill and existing manual API clients
@@ -24,12 +52,9 @@ async def draft_key(request, form):
     user = request.state.user
     actor = [user.get(k) for k in ('id', 'username', 'role', 'token_version', 'api_token_id')]
     fields = {k: str(form.get(k)) for k in form if k not in ('add_review', 'cover')}
-    upload = form.get('cover')
     image = None
-    if getattr(upload, 'size', 0):
-        content = await upload.read(covers.MAX_COVER_SIZE + 1)
-        await upload.seek(0)
-        image = [upload.size, hashlib.sha256(content).hexdigest()]
+    if content is not None:
+        image = [len(content), hashlib.sha256(content).hexdigest()]
     data = json.dumps(['manual-match-v1', actor, fields, image], sort_keys=True).encode()
     return hmac.digest(auth.get_secret_key().encode(), data, 'sha256')
 
@@ -129,3 +154,23 @@ def receipt(db, item_id):
     ownership = 'owned' if row['owned'] else 'wishlist' if lists.is_member(db, lists.WISHLIST, item_id) else 'neither'
     return {'manual_ownership': ownership, 'media_type': row['media_type'],
             'title': row['title'], 'authors': row['authors']}
+
+
+def artwork(path, *, saved=None, failed=False, ignored=False):
+    """Report the observed result, never a provider URL or a promise of queued work."""
+    local = None
+    if isinstance(path, str) and re.fullmatch(r'covers/[\w.-]+\.(?:jpg|jpeg|png|gif|webp)', path):
+        name = path.removeprefix('covers/')
+        file = covers.COVERS_DIR / name
+        try:
+            if not name.startswith(('pending_', 'preview_', '-')) and not file.is_symlink() and file.is_file() and file.stat().st_size:
+                local = path
+        except OSError:
+            pass  # A missing or inaccessible file must not obscure a committed save.
+    if failed:
+        outcome = 'failed'
+    elif local:
+        outcome = 'saved' if local == saved else 'retained'
+    else:
+        outcome = 'unavailable' if path else 'missing'
+    return {'cover_path': local, 'cover_pending': False, 'manual_cover': outcome, 'ignored_cover': ignored}
