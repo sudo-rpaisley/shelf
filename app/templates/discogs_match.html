@@ -45,10 +45,7 @@
                     {% if result.barcodes %}<p class="text-xs text-shelf-muted mt-1">Barcode: <span class="font-mono">{{ result.barcodes|join(', ') }}</span></p>{% endif %}
                     {% if result.discogs_url %}<a href="{{ result.discogs_url }}" target="_blank" rel="noopener" class="inline-block text-xs text-shelf-accent2 hover:text-shelf-accent mt-2">Data provided by Discogs.</a>{% endif %}
                 </div>
-                <form method="post" action="/api/music/items/{{ item.id }}/discogs" class="shrink-0">
-                    <input type="hidden" name="release_id" value="{{ result.discogs_release_id }}">
-                    <button type="submit" class="px-4 py-2 bg-shelf-accent text-white rounded-lg text-sm hover:bg-shelf-accent2 transition-colors">Use this pressing</button>
-                </form>
+                {% with candidate=result, enrich=true %}{% include 'fragments/discogs_choice.html' %}{% endwith %}
             </div>
         </div>
         {% endfor %}

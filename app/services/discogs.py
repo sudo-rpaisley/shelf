@@ -12,6 +12,7 @@ Shelf continues to use Cover Art Archive for music covers.
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 from typing import Any
@@ -288,6 +289,7 @@ async def _request_json(
             params=params,
             headers=_headers(token),
             timeout=15,
+            retries=0,
         )
     except (httpx.ConnectError, httpx.TimeoutException):
         return provider_result.transport_failed("discogs")
@@ -300,11 +302,22 @@ async def _request_json(
     if classified is not None:
         return classified
     try:
-        return provider_result.found(
-            "discogs", response.json(), status=response.status_code
-        )
-    except ValueError:
+        data = response.json()
+        if token in json.dumps(data, ensure_ascii=False):
+            return provider_result.transport_failed('discogs')
+        return provider_result.found("discogs", data, status=response.status_code)
+    except (ValueError, RecursionError):
         return provider_result.transport_failed("discogs")
+
+
+def is_release(row) -> bool:
+    # Unlike search results, ordinary detail responses omit the type. A
+    # master can have exactly the same number as an unrelated release.
+    return (isinstance(row, dict) and row.get('type', 'release') == 'release'
+            and type(row.get('id')) is int and 0 < row['id'] < 2**63
+            and isinstance(row.get('title'), str) and bool(row['title'].strip())
+            and not any(re.search(r'/masters?/', str(row.get(k) or ''), re.I) for k in ('uri', 'resource_url'))
+            and not {'main_release', 'main_release_url', 'versions_url', 'most_recent_release'} & row.keys())
 
 
 async def search_releases(
@@ -347,7 +360,7 @@ async def search_releases(
     summaries = [
         _search_summary(row)
         for row in rows
-        if isinstance(row, dict) and row.get("type") in (None, "release")
+        if is_release(row) and row.get('type') == 'release'
     ]
     return result.with_payload(summaries)
 
@@ -371,10 +384,15 @@ async def lookup_release(
     )
     if not result.found:
         return result
-    if not isinstance(result.payload, dict) or not result.payload.get("id"):
+    if not is_release(result.payload):
         return provider_result.no_match("discogs")
-    if str(result.payload["id"]) != str(release_id):
+    if result.payload['id'] != release_id:
         return provider_result.no_match("discogs")
+    master = result.payload.get('master_id')
+    formats = result.payload.get('formats', [])
+    if ((master is not None and (type(master) is not int or not 0 <= master < 2**63))
+            or not isinstance(formats, list) or any(not isinstance(f, (str, dict)) for f in formats)):
+        return provider_result.no_match('discogs')
     return result.with_payload(normalise_release(result.payload))
 
 

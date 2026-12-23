@@ -16,6 +16,10 @@ release attestation validates this candidate.
 
 ### Added
 
+- Open **Change MusicBrainz release** on a music item to review another
+  pressing and confirm the switch. Refresh keeps your catalogue edits and
+  blank fields. Shelf rechecks your copy before saving and asks for
+  confirmation when you change its Discogs pressing.
 - Select Cassette or another music format on **Add** to compare pressings
   without a barcode. Search MusicBrainz or configured Discogs, or preview an
   exact release or public shop link. Copy selected details into your draft

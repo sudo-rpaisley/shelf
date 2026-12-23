@@ -20,13 +20,11 @@ IDENTIFIER_TYPE = "discogs_release_id"
 
 
 def _release_id(value: int | str) -> int:
-    try:
-        release_id = int(str(value).strip())
-    except (TypeError, ValueError) as exc:
-        raise ValueError("Discogs release id must be a positive integer") from exc
-    if release_id <= 0:
+    text = str(value).strip()
+    if (not text.isascii() or not text.isdigit() or len(text) > 19
+            or not 0 < int(text) < 2**63):
         raise ValueError("Discogs release id must be a positive integer")
-    return release_id
+    return int(text)
 
 
 def get_selected_release_id(db, item_id: int) -> int | None:

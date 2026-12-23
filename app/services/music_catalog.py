@@ -47,7 +47,7 @@ def selected_discogs_release_id(db, item_id: int) -> int | None:
     if len(values) != 1:
         raise ValueError("Conflicting Discogs pressing identities; select the exact pressing explicitly")
     value = values.pop()
-    if not value.isdigit() or int(value) <= 0:
+    if not value.isascii() or not value.isdigit() or len(value) > 19 or not 0 < int(value) < 2**63:
         raise ValueError("Invalid saved Discogs pressing identity")
     return int(value)
 
@@ -63,6 +63,29 @@ def _discogs_is_fresh(value: str | None) -> bool:
     if stamp.tzinfo is None:
         stamp = stamp.replace(tzinfo=timezone.utc)
     return datetime.now(timezone.utc) - stamp <= timedelta(hours=6)
+
+
+@_catalogue_write
+def replace_reviewed_release(db, item_id: int, previous_id: str, release: dict) -> None:
+    """Only the confirmed review writer may switch an existing pressing.
+
+    Claim the new identity and refresh its metadata in one savepoint. Keep
+    the same row, Discogs selection, collector data and links. Format links
+    have no provenance: an old one may have been made by hand.
+    """
+    from app.services.music_match import valid_id
+
+    rid = release['musicbrainz_release_id']
+    group = release['musicbrainz_release_group_id']
+    if (not previous_id or previous_id.lower() in (rid, group) or not valid_id(rid)
+            or not valid_id(group) or rid == group or not release.get('media')):
+        raise ValueError('Invalid replacement pressing')
+    if db.execute('SELECT 1 FROM music_releases WHERE musicbrainz_release_id = ? COLLATE NOCASE', (rid,)).fetchone():
+        raise ValueError('Pressing already held')
+    if db.execute('UPDATE music_releases SET musicbrainz_release_id = ? '
+                  'WHERE item_id = ? AND musicbrainz_release_id = ?', (rid, item_id, previous_id)).rowcount != 1:
+        raise ValueError('Saved pressing changed')
+    save_release(db, item_id, release)
 
 
 @_catalogue_write
@@ -255,7 +278,7 @@ def _link_release_group_siblings(db, item_id: int, release_group_id: str | None)
         return
     siblings = db.execute(
         "SELECT mr.item_id FROM music_releases mr JOIN items_live i ON i.id = mr.item_id "
-        "WHERE mr.musicbrainz_release_group_id = ? AND mr.item_id != ?",
+        "WHERE mr.musicbrainz_release_group_id = ? COLLATE NOCASE AND mr.item_id != ?",
         (release_group_id, item_id),
     ).fetchall()
     for row in siblings:

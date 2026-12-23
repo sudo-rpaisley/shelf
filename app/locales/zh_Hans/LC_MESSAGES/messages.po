@@ -3843,3 +3843,28 @@ msgstr "格式尚未确认。保存前请核对手中的版本。"
 #: app/templates/fragments/music_preview.html:23
 msgid "Copy selected details"
 msgstr "复制所选信息"
+
+#: app/templates/fragments/discogs_choice.html:9
+msgid "Replace the saved Discogs pressing"
+msgstr "替换已保存的 Discogs 版本"
+
+#: app/templates/fragments/music_detail.html:12
+#: app/templates/fragments/music_match.html:10
+msgid "Change MusicBrainz release"
+msgstr "更改 MusicBrainz 发行版"
+
+#: app/templates/fragments/music_match.html:12
+msgid "Refresh keeps your catalogue fields. To switch pressings, review another release below."
+msgstr "刷新会保留您的编目信息。如要更换版本，请在下方核对其他发行版。"
+
+#: app/templates/fragments/music_match.html:33
+msgid "Release group"
+msgstr "发行组"
+
+#: app/templates/fragments/music_match.html:34
+msgid "Your artwork, format links and Discogs selection will stay with this copy."
+msgstr "此副本将保留原有的封面、格式关联和所选的 Discogs 版本。"
+
+#: app/templates/fragments/music_match.html:37
+msgid "Replace the saved MusicBrainz release and its tracks"
+msgstr "替换已保存的 MusicBrainz 发行版及其曲目"

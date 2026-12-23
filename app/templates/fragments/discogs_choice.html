@@ -1,0 +1,16 @@
+{% if candidate.compatible %}
+<form method="post" action="/api/music/items/{{ item.id }}/discogs{% if not enrich %}/select{% endif %}" class="space-y-2 text-sm">
+    <input type="hidden" name="release_id" value="{{ candidate.discogs_release_id }}">
+    <input type="hidden" name="choice" value="{{ candidate.choice }}">
+    {% if candidate.unknown %}<p>{{ _('Format unconfirmed. Check your copy before saving.') }}</p>{% endif %}
+    {% if candidate.replaces %}
+    <label class="block cursor-pointer">
+        <input type="checkbox" name="replace" value="{{ candidate.replaces }}" required>
+        {{ _('Replace the saved Discogs pressing') }}: #{{ candidate.replaces }} → #{{ candidate.discogs_release_id }}
+    </label>
+    {% endif %}
+    <button type="submit" class="px-3 py-2 bg-shelf-accent text-white rounded-lg text-xs">Use this pressing</button>
+</form>
+{% else %}
+<p class="text-sm text-shelf-error">{{ _('The release format does not match this item.') }}</p>
+{% endif %}

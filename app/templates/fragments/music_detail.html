@@ -6,8 +6,10 @@
         <div class="flex flex-wrap items-center gap-2">
             {% if release and release.musicbrainz_release_id %}
             <form method="post" action="/api/music/items/{{ item.id }}/refresh">
+                <input type="hidden" name="choice" value="{{ actions.refresh }}">
                 <button type="submit" class="text-xs px-3 py-1.5 bg-shelf-hover text-shelf-muted rounded hover:text-white transition-colors">Refresh metadata</button>
             </form>
+            <a href="/music/item/{{ item.id }}" class="text-sm text-shelf-accent2 hover:text-shelf-accent">{{ _('Change MusicBrainz release') }}</a>
             {% else %}
             <a href="/music/item/{{ item.id }}" class="text-sm text-shelf-accent2 hover:text-shelf-accent">{{ _('Match MusicBrainz release') }}</a>
             {% endif %}
@@ -80,9 +82,15 @@
             </div>
             {% if may_edit_music %}
             <div class="flex flex-col gap-2 shrink-0">
-                <form method="post" action="/api/music/items/{{ item.id }}/discogs/refresh"><button type="submit" class="text-xs px-3 py-1.5 bg-shelf-hover text-shelf-muted rounded hover:text-white transition-colors">Refresh Discogs</button></form>
+                <form method="post" action="/api/music/items/{{ item.id }}/discogs/refresh">
+                    <input type="hidden" name="choice" value="{{ actions['discogs-refresh'] }}">
+                    <button type="submit" class="text-xs px-3 py-1.5 bg-shelf-hover text-shelf-muted rounded hover:text-white transition-colors">Refresh Discogs</button>
+                </form>
                 <a href="/music/item/{{ item.id }}/discogs" class="text-xs px-3 py-1.5 bg-shelf-hover text-shelf-muted rounded hover:text-white transition-colors text-center">Change match</a>
-                <form method="post" action="/api/music/items/{{ item.id }}/discogs/clear" data-confirm="Remove this Discogs pressing match?"><button type="submit" class="text-xs px-3 py-1.5 bg-shelf-error/20 text-shelf-error rounded hover:bg-shelf-error/30 transition-colors w-full">Remove match</button></form>
+                <form method="post" action="/api/music/items/{{ item.id }}/discogs/clear" data-confirm="Remove this Discogs pressing match?">
+                    <input type="hidden" name="choice" value="{{ actions['clear'] }}">
+                    <button type="submit" class="text-xs px-3 py-1.5 bg-shelf-error/20 text-shelf-error rounded hover:bg-shelf-error/30 transition-colors w-full">Remove match</button>
+                </form>
             </div>
             {% endif %}
         </div>

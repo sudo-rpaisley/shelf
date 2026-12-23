@@ -87,11 +87,7 @@ async def _discogs(client, token, release_id, query, artist, medium):
     if token.strip() in json.dumps(raw, ensure_ascii=False):
         raise ValueError
     if release_id:
-        # A master may share its number with an unrelated pressing. The
-        # ordinary detail response, unlike search hits, has no type marker.
-        if (type(raw.get('id')) is not int or raw['id'] != release_id or not _text(raw.get('title'))
-                or raw.get('type', 'release') != 'release'
-                or {'main_release', 'main_release_url', 'versions_url', 'most_recent_release'} & raw.keys()):
+        if not discogs.is_release(raw) or raw['id'] != release_id or not _text(raw['title']):
             raise ValueError
         row = discogs.normalise_release(raw)
         codes = {i['value'] for i in row['identifiers'] if i['identifier_type'] == 'barcode'}
@@ -102,10 +98,10 @@ async def _discogs(client, token, release_id, query, artist, medium):
     if not isinstance(raw.get('results'), list):
         raise ValueError
     return [discogs._search_summary(r) for r in raw['results'][:15]
-            if r.get('type') == 'release' and type(r.get('id')) is int and _text(r.get('title'))]
+            if discogs.is_release(r) and r.get('type') == 'release' and _text(r['title'])]
 
 
-def _formats(summary):
+def formats_for(summary):
     names = re.sub(r'format\b', '', summary.casefold())
     return {key for key, pattern in (
         ('cassette', r'\b(?:cassette|audiocassette|compactcassette)\b'),
@@ -149,7 +145,7 @@ def _proposal(row, provider, media_type, search):
     summary = _text(row.get('format_summary'))
     if row.get('format_summary') and not summary:
         raise ValueError
-    formats = _formats(summary)
+    formats = formats_for(summary)
     code = _text(row.get('barcode'), 40)
     barcode = upc.canonical_retail_barcode(code)[1] if re.fullmatch(r'[0-9 -]+', code) else None
     return dict(title=title, authors=_text(row.get('artist_credit')), publisher=_text(row.get('label')),

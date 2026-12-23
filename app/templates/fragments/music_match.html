@@ -5,8 +5,12 @@
     {% if row.artist_credit %}<p class="text-shelf-accent2">{{ row.artist_credit }}</p>{% endif %}
     <p class="mt-1 text-shelf-muted">{{ [row.format_summary, row.country, row.release_date, row.label, row.catalog_number, row.barcode, row.packaging]|select|join(' · ') }}</p>
 {% endmacro %}
+{% set replacing = release and release.musicbrainz_release_id %}
 <details class="mt-6 bg-shelf-card border border-shelf-border rounded-xl p-4 text-sm wrap-anywhere" {% if match_open %}open{% endif %}>
-    <summary class="text-base font-semibold cursor-pointer">{{ _('Match MusicBrainz release') }}</summary>
+    <summary class="text-base font-semibold cursor-pointer">{{ _('Change MusicBrainz release') if replacing else _('Match MusicBrainz release') }}</summary>
+    {% if replacing %}
+    <p class="mt-3">{{ _('Refresh keeps your catalogue fields. To switch pressings, review another release below.') }}</p>
+    {% endif %}
     {% if match_error %}
     <p role="alert" class="mt-3 text-shelf-error">{{ match_error }}</p>
     {% endif %}
@@ -25,6 +29,14 @@
     </div>
     <form method="post" action="/api/music/items/{{ item.id }}/match/save">
         <input type="hidden" name="review" value="{{ review }}">
+        {% if replacing %}
+        <p class="mb-3">{{ _('Release group') }}: {{ release.musicbrainz_release_group_id or '—' }} → {{ candidate.musicbrainz_release_group_id }}</p>
+        <p class="mb-3">{{ _('Your artwork, format links and Discogs selection will stay with this copy.') }}</p>
+        <label class="flex items-start gap-3 mb-3 cursor-pointer">
+            <input type="checkbox" name="replace" value="{{ replacing }}" required>
+            <span>{{ _('Replace the saved MusicBrainz release and its tracks') }}: {{ replacing }} → {{ candidate.musicbrainz_release_id }}</span>
+        </label>
+        {% endif %}
         <p>{{ _('Save attaches this release and its track listing. Tick only the catalogue fields you want to replace.') }}</p>
         {% set labels = {'title': _('Title'), 'authors': _('Artist'), 'publisher': _('Label:'), 'publish_year': _('Year')} %}
         {% for name, value in changes.items() %}
@@ -41,6 +53,7 @@
     </form>
     {% else %}
     <form method="post" action="/api/music/items/{{ item.id }}/match" class="mt-4">
+        {% if replacing %}<input type="hidden" name="choice" value="{{ actions.replace }}">{% endif %}
         <div class="grid sm:grid-cols-2 gap-3">
             {% for name, label, default, limit in [
                 ('q', _('Release title'), item.title, 200), ('artist', _('Artist'), item.authors, 200),
@@ -56,6 +69,7 @@
     <article class="mt-4 border-t border-shelf-border pt-4">
         {{ pressing(match) }}
         <form method="post" action="/api/music/items/{{ item.id }}/match" class="mt-2">
+            {% if replacing %}<input type="hidden" name="choice" value="{{ actions.replace }}">{% endif %}
             <input type="hidden" name="release_id" value="{{ match.musicbrainz_release_id }}">
             <button type="submit" class="px-3 py-2 bg-shelf-bg border border-shelf-border rounded-lg">{{ _('Review') }}</button>
         </form>
