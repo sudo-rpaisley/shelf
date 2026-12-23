@@ -14,6 +14,7 @@ from app.config import HTTP_TIMEOUT
 from app.database import get_db, get_setting
 from app.services import audiobookshelf, holdings, item_write, sync_jobs
 from app.services.catalogue_security import require_item_role
+from app.services.source_identity import path_id
 
 logger = logging.getLogger(__name__)
 
@@ -125,9 +126,10 @@ async def list_abs_libraries():
 
     excluded = audiobookshelf.get_excluded_libraries()
     libraries = [
-        {"id": lib.get("id"), "name": lib.get("name"),
-         "media_type": lib.get("mediaType"), "included": lib.get("id") not in excluded}
+        {"id": library_id, "name": lib.get("name"),
+         "media_type": lib.get("mediaType"), "included": library_id not in excluded}
         for lib in resp.json().get("libraries", [])
+        if isinstance(lib, dict) and (library_id := path_id(lib.get("id")))
     ]
     return {"ok": True, "libraries": libraries}
 
@@ -137,11 +139,11 @@ async def save_abs_libraries(request: Request):
     """Save which ABS libraries to sync. Body: {excluded: [library_id, ...]}."""
     try:
         body = await request.json()
-        raw_excluded = body.get("excluded") or []
+        raw_excluded = body.get("excluded", [])
     except Exception:
         return {"ok": False, "message": "Invalid request body"}
     if not isinstance(raw_excluded, list) or not all(
-        isinstance(value, str) for value in raw_excluded
+        isinstance(value, str) and path_id(value) for value in raw_excluded
     ):
         return {"ok": False, "message": "Invalid request body"}
     excluded = raw_excluded
@@ -174,12 +176,13 @@ async def cleanup_excluded_libraries():
             url, token = get_setting(db, "abs_url"), get_setting(db, "abs_token")
         if not url or not token or _validate_abs_url(url):
             return {"ok": False, "message": "Audiobookshelf is not configured"}
-        provider_ids = set()
+        provider_ids = {}
         try:
             async with httpx.AsyncClient(timeout=60) as client:
                 for library_id in excluded:
                     rows = await audiobookshelf.fetch_library_items(client, url, token, library_id)
-                    provider_ids.update(str(row["id"]) for row in rows if row.get("id"))
+                    for row in rows:
+                        provider_ids.setdefault(str(row["id"]), set()).add(library_id)
         except (httpx.HTTPError, ValueError, TypeError):
             return {"ok": False, "message": "Could not completely read excluded Audiobookshelf libraries; nothing changed"}
         deleted = detached = 0
@@ -189,32 +192,33 @@ async def cleanup_excluded_libraries():
                 "JOIN items_live i ON i.id = dh.item_id WHERE dh.provider = 'audiobookshelf' "
                 "UNION SELECT abs_id, abs_library_id, id, source FROM items_live WHERE abs_id IS NOT NULL"
             ).fetchall()
-            for row in records:
-                if str(row["library_id"]) not in excluded and str(row["external_id"]) not in provider_ids:
-                    continue
+            targets, kept = holdings.cleanup_selection(records, excluded, listed=provider_ids)
+            for item_id, identity in targets:
                 # Validate all exact identity representations, not a title or
                 # library-name guess, before modifying an attachment.
-                item = audiobookshelf._attachment(db, str(row["external_id"]))
+                item = audiobookshelf._attachment(db, identity)
                 if item is None or item["deleted_at"] is not None:
                     continue
                 require_item_role(db, item["id"], "editor")
-                retained = any(other["id"] == row["id"] and other["external_id"] != row["external_id"]
-                    and str(other["library_id"]) not in excluded and str(other["external_id"]) not in provider_ids for other in records)
-                retained = retained or db.execute(
+                retained = item_id in kept or db.execute(
                     "SELECT 1 FROM digital_holdings WHERE item_id = ? AND provider != 'audiobookshelf' "
+                    "UNION SELECT 1 FROM romm_records WHERE item_id = ? "
+                    "UNION SELECT 1 FROM komga_records WHERE item_id = ? "
                     "UNION SELECT 1 FROM copies_live WHERE item_id = ? LIMIT 1",
-                    (item["id"], item["id"]),
+                    (item_id, item_id, item_id, item_id),
                 ).fetchone() is not None or bool(item["komga_id"] or item["romm_id"])
                 if item["source"] == "audiobookshelf" and not retained:
                     deleted += int(item_write.trash_item(db, item["id"]))
                 else:
-                    if str(item["abs_id"] or "") == str(row["external_id"]):
+                    if item["abs_id"] == identity:
                         item_write.update_item_fields(db, item["id"], {"abs_id": None, "abs_library_id": None})
                     db.execute("DELETE FROM digital_holdings WHERE item_id = ? AND provider = 'audiobookshelf' AND external_id = ?",
-                               (item["id"], str(row["external_id"])))
+                               (item["id"], identity))
                     holdings.sync_item(db, item["id"])
                     detached += 1
         return {"ok": True, "deleted": deleted, "detached": detached}
+    except ValueError:
+        return {"ok": False, "message": "Could not confirm Audiobookshelf library attachments; nothing changed"}
     finally:
         audiobookshelf._sync_lock.release()
 

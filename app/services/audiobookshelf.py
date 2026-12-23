@@ -14,6 +14,7 @@ from app.features import feature_enabled
 from app.services import catalogue_security, covers, holdings, isbn as isbn_svc, libraries, media_groups, series_memberships as series_memberships_svc
 from app.services.catalogue_security import require_item_role
 from app.services.item_write import IdentifierInTrash, ItemValueError, _write_scope, insert_item, update_item_fields
+from app.services.source_identity import path_id
 
 logger = logging.getLogger(__name__)
 _sync_lock = threading.Lock()
@@ -45,7 +46,7 @@ def get_excluded_libraries() -> set[str]:
         values = json.loads(row["value"]) if row and row["value"] else []
     except (ValueError, TypeError):
         values = []
-    return {str(value) for value in values} if isinstance(values, list) else set()
+    return {str(value) for value in values if type(value) in (int, str)} if isinstance(values, list) else set()
 
 
 def _normalise_publish_year(value):
@@ -77,6 +78,8 @@ def _attachment(db, abs_id: str):
         raise ItemValueError("Audiobookshelf identity has an incomplete attachment")
     if item["deleted_at"] is None:
         require_item_role(db, item["id"], "editor")
+        if holdings.possible_trimmed_projection(db, "audiobookshelf", item, abs_id):
+            raise ItemValueError("Ambiguous historical Audiobookshelf holding")
     return item
 
 
@@ -88,10 +91,13 @@ def persist_candidate(db, fields: dict, memberships=()) -> dict:
 
 def _persist_candidate(db, fields: dict, memberships) -> dict:
     fields = dict(fields)
-    abs_id, library_id = fields.get("abs_id"), fields.get("abs_library_id")
+    abs_id, library_id = path_id(fields.get("abs_id")), path_id(fields.get("abs_library_id"))
     if not abs_id or not library_id or not fields.get("title"):
         raise ItemValueError("Audiobookshelf candidate needs its id, library and title")
-    existing = _attachment(db, str(abs_id))
+    fields.update(abs_id=abs_id, abs_library_id=library_id)
+    existing = _attachment(db, abs_id)
+    if existing is None and abs_id != abs_id.strip() and _attachment(db, abs_id.strip()) is not None:
+        raise ItemValueError("Ambiguous historical Audiobookshelf identity")
     if existing is not None and existing["deleted_at"] is not None:
         return {"item_id": existing["id"], "action": "in_trash"}
     if existing is not None:
@@ -155,7 +161,8 @@ def _persist_candidate(db, fields: dict, memberships) -> dict:
 
 async def fetch_library_items(client, abs_url: str, abs_token: str, library_id: str) -> list[dict]:
     """Complete, bounded discovery shared by sync and explicit library cleanup."""
-    if validate_url(abs_url) or not str(library_id or "").strip():
+    library_id = path_id(library_id)
+    if validate_url(abs_url) or not library_id:
         raise ValueError("Invalid Audiobookshelf library endpoint")
     rows, seen = [], set()
     for page in range(10000):
@@ -169,11 +176,17 @@ async def fetch_library_items(client, abs_url: str, abs_token: str, library_id: 
         results = payload.get("results", [])
         if not isinstance(results, list):
             raise ValueError("ABS library returned invalid items")
-        fresh = [row for row in results if isinstance(row, dict) and str(row.get("id") or "") not in seen]
+        fresh = []
+        for row in results:
+            identity = path_id(row.get("id")) if isinstance(row, dict) else None
+            if not identity or (row.get("libraryId") is not None and path_id(row["libraryId"]) != library_id):
+                raise ValueError("ABS library returned an invalid identity")
+            if identity not in seen:
+                seen.add(identity)
+                fresh.append(row)
         if results and not fresh:
             raise ValueError("ABS pagination made no progress")
         rows.extend(fresh)
-        seen.update(str(row.get("id") or "") for row in fresh)
         total = payload.get("total")
         if type(total) is int and len(rows) < total:
             if not results:
@@ -272,11 +285,12 @@ async def _sync(abs_url: str, abs_token: str, on_progress=None) -> dict:
             return {"error": "Audiobookshelf returned an invalid library list"}
         batches = []
         for library in libraries:
-            if not isinstance(library, dict) or not library.get("id") or str(library["id"]) in excluded:
+            library_id = path_id(library.get("id")) if isinstance(library, dict) else None
+            if not library_id or library_id in excluded:
                 continue
             try:
-                rows = await fetch_library_items(client, abs_url, abs_token, str(library["id"]))
-                batches.append((str(library["id"]), rows))
+                rows = await fetch_library_items(client, abs_url, abs_token, library_id)
+                batches.append((library_id, rows))
             except (httpx.HTTPError, ValueError, TypeError):
                 stats["errors"] += 1
                 logger.warning("Could not completely read Audiobookshelf library %s", library["id"], exc_info=True)
@@ -288,8 +302,8 @@ async def _sync(abs_url: str, abs_token: str, on_progress=None) -> dict:
                 media = item.get("media") if isinstance(item.get("media"), dict) else {}
                 metadata = media.get("metadata") if isinstance(media.get("metadata"), dict) else {}
                 title = str(metadata.get("title") or "").strip()
-                abs_id = str(item.get("id") or "").strip()
-                if not title or not abs_id or item.get("libraryId") not in (None, library_id):
+                abs_id = path_id(item.get("id"))
+                if not title or not abs_id or (item.get("libraryId") is not None and path_id(item["libraryId"]) != library_id):
                     stats["skipped"] += 1
                     if on_progress:
                         await on_progress(current, total, title or abs_id or "Missing title or Audiobookshelf item ID", "skipped")
@@ -343,7 +357,9 @@ async def _sync(abs_url: str, abs_token: str, on_progress=None) -> dict:
     return stats
 
 
-def get_playback_url(abs_url: str, abs_id: str, public_url: str | None = None) -> str:
+def get_playback_url(abs_url: str, abs_id: str, public_url: str | None = None) -> str | None:
+    if not path_id(abs_id):
+        return None
     base = (public_url or abs_url).rstrip("/")
     return f"{base}/item/{quote(str(abs_id), safe='')}"
 

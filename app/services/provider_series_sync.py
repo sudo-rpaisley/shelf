@@ -16,6 +16,7 @@ import httpx
 from app.database import get_db
 from app.services import provider_series
 from app.services import series_memberships as series_memberships_svc
+from app.services.source_identity import opaque_id, path_id
 
 def _clean(value) -> str | None:
     if value is None:
@@ -52,7 +53,7 @@ async def sync_audiobookshelf_series(abs_url: str, token: str) -> int:
                 "SELECT DISTINCT abs_library_id FROM items_live "
                 "WHERE abs_id IS NOT NULL AND abs_library_id IS NOT NULL"
             ).fetchall()
-            if row["abs_library_id"]
+            if path_id(row["abs_library_id"])
         ]
     if not library_ids:
         return 0
@@ -83,7 +84,7 @@ async def sync_audiobookshelf_series(abs_url: str, token: str) -> int:
                 for row in rows:
                     if not isinstance(row, dict):
                         continue
-                    provider_id = _clean(row.get("id"))
+                    provider_id = opaque_id(row.get("id"))
                     name = _clean(row.get("name"))
                     if not provider_id or not name:
                         continue
@@ -135,7 +136,7 @@ async def sync_komga_series(komga_url: str, api_key: str) -> int:
                 "UNION SELECT DISTINCT komga_series_id FROM items_live "
                 "WHERE komga_id IS NOT NULL AND komga_series_id IS NOT NULL"
             ).fetchall()
-            if row["komga_series_id"]
+            if path_id(row["komga_series_id"])
         ]
     if not ids:
         return 0
@@ -202,11 +203,13 @@ def _named_provider_entries(value, *, kind: str, prefix: str) -> list[dict]:
         return []
     values = value if isinstance(value, (list, tuple)) else [value]
     out: list[dict] = []
-    seen: set[str] = set()
+    seen: set[tuple[str, str]] = set()
     for entry in values:
         if isinstance(entry, dict):
             name = _clean(entry.get("name") or entry.get("title") or entry.get("value"))
-            raw_id = entry.get("id") or entry.get("igdb_id") or entry.get("slug")
+            raw_id = next((entry.get(k) for k in ("id", "igdb_id", "slug") if entry.get(k) not in (None, "")), None)
+            if raw_id is not None and opaque_id(raw_id) is None:
+                continue
             metadata = entry
         else:
             name = _clean(entry)
@@ -214,15 +217,18 @@ def _named_provider_entries(value, *, kind: str, prefix: str) -> list[dict]:
             metadata = {"value": entry}
         if not name:
             continue
-        key = name.casefold()
+        if raw_id not in (None, ""):
+            provider_id = f"{prefix}:{raw_id}"
+            key = ("id", provider_id)
+        else:
+            slug = re.sub(r"[^a-z0-9]+", "-", name.casefold()).strip("-") or "unnamed"
+            provider_id = f"{prefix}:name:{slug}"
+            # The legacy display slug is lossy, particularly for non-Latin
+            # scripts. Do not use it to decide which memberships survive.
+            key = ("name", name.casefold())
         if key in seen:
             continue
         seen.add(key)
-        if raw_id not in (None, ""):
-            provider_id = f"{prefix}:{raw_id}"
-        else:
-            slug = re.sub(r"[^a-z0-9]+", "-", key).strip("-") or "unnamed"
-            provider_id = f"{prefix}:name:{slug}"
         out.append({
             "name": name,
             "provider_id": provider_id,
@@ -256,7 +262,7 @@ def enrich_romm_batch(db, roms: list[dict]) -> int:
     for rom in roms:
         if not isinstance(rom, dict):
             continue
-        romm_id = _clean(rom.get("id"))
+        romm_id = opaque_id(rom.get("id"))
         metadata = rom.get("metadatum") or {}
         groupings = romm_groupings(metadata)
         if not romm_id or not groupings:

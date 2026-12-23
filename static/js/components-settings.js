@@ -408,7 +408,8 @@ document.addEventListener('alpine:init', function () {
                 return 'Removed ' + this.cleanResult.deleted + ' synced items; detached ' + this.cleanResult.detached + ' existing Shelf items.';
             },
             platformCountLabel(platform) {
-                return '(Digital Game · ' + platform.rom_count + ' ROM' + (platform.rom_count === 1 ? '' : 's') + ')';
+                var id = platform.review_required ? JSON.stringify(platform.id) + ' ' : '';
+                return id + '(Digital Game · ' + platform.rom_count + ' ROM' + (platform.rom_count === 1 ? '' : 's') + ')';
             },
             togglePlatform(id) {
                 var platform = this.platforms.find(p => p.id === id);
@@ -421,16 +422,32 @@ document.addEventListener('alpine:init', function () {
                     .catch(() => { this.error = 'Failed to load platforms'; this.loading = false; });
             },
             savePlatforms() {
-                this.saving = true;
+                if (this.saving || this.cleaning) return;
+                var needsReview = this.platforms.some(p => p.review_required);
+                if (needsReview && !confirm('Older platform IDs may have lost spaces. Save these exact platform choices?')) return;
+                this.saving = true; this.error = false;
                 fetch('/api/sync/romm/platforms', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-CSRF-Token': window.csrfToken()}, body: JSON.stringify({excluded: this.excludedIds()})})
-                    .then(r => r.json()).then(d => { this.saving = false; if (d.ok) showToast('Platform selection saved'); else showToast(d.message || 'Save failed', 'error'); })
+                    .then(r => r.json()).then(d => {
+                        this.saving = false;
+                        if (!d.ok) { showToast(d.message || 'Save failed', 'error'); return; }
+                        if (needsReview) this.platforms = false;
+                        showToast('Platform selection saved');
+                    })
                     .catch(() => { this.saving = false; showToast('Save failed', 'error'); });
             },
             cleanup() {
+                if (this.saving || this.cleaning) return;
+                if (this.platforms.some(p => p.review_required)) {
+                    this.error = 'Review and save the exact platform choices before cleanup.';
+                    return;
+                }
                 if (!confirm('Remove RomM-synced Shelf items from unchecked platforms? RomM itself is not touched.')) return;
-                this.cleaning = true; this.cleanResult = false;
+                this.cleaning = true; this.cleanResult = false; this.error = false;
                 fetch('/api/sync/romm/platforms', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-CSRF-Token': window.csrfToken()}, body: JSON.stringify({excluded: this.excludedIds()})})
-                    .then(() => fetch('/api/sync/romm/platforms/cleanup', {method: 'POST', headers: {'X-CSRF-Token': window.csrfToken()}}))
+                    .then(r => r.json()).then(d => {
+                        if (!d.ok) throw new Error('Save failed');
+                        return fetch('/api/sync/romm/platforms/cleanup', {method: 'POST', headers: {'X-CSRF-Token': window.csrfToken()}});
+                    })
                     .then(r => r.json()).then(d => { this.cleaning = false; this.cleanResult = d; if (d.ok) showToast('RomM cleanup complete'); })
                     .catch(() => { this.cleaning = false; showToast('Cleanup failed', 'error'); });
             }

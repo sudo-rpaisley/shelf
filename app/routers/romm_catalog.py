@@ -44,7 +44,7 @@ async def romm_index(
 async def romm_library(
     request: Request,
     q: str = Query("", max_length=200),
-    platform: str = Query("", max_length=200),
+    platform: str = Query("", max_length=512),
     page: int = Query(1, ge=1, le=2_147_483_647),
     _=Depends(require_catalogue_role("viewer")),
     __=Depends(require_feature("romm")),

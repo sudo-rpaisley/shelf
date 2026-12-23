@@ -68,7 +68,7 @@ def fetch_page(
         f"({_access_clause(access_sql)})",
     ]
     params: list[object] = list(access_params or [])
-    clean_platform = str(platform_id or "").strip()
+    clean_platform = str(platform_id) if platform_id is not None else ""
     clean_query = str(query or "").strip()[:200]
     if clean_platform:
         where.append("r.platform_id = ?")

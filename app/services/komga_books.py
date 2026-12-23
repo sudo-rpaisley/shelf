@@ -14,6 +14,7 @@ from typing import Any
 import httpx
 
 from app.services.komga_libraries import KomgaError, KomgaIncompleteDiscoveryError, _headers
+from app.services.source_identity import opaque_id, path_id
 
 PAGE_SIZE = 200
 
@@ -58,10 +59,12 @@ def normalise_book(book: dict[str, Any], *, library_id: str, kind: str) -> dict[
     """Convert one Komga book response into a stable Shelf import candidate."""
     if not isinstance(book, dict) or book.get("deleted"):
         return None
-    if book.get("libraryId") not in (None, library_id):
+    library_id = opaque_id(library_id)
+    if not library_id or (book.get("libraryId") is not None and opaque_id(book["libraryId"]) != library_id):
         return None
-    komga_id = str(book.get("id") or "").strip()
-    if not komga_id:
+    komga_id = path_id(book.get("id"))
+    series_id = path_id(book.get("seriesId"))
+    if not komga_id or (book.get("seriesId") not in (None, "") and not series_id):
         return None
 
     metadata = book.get("metadata")
@@ -80,8 +83,8 @@ def normalise_book(book: dict[str, Any], *, library_id: str, kind: str) -> dict[
 
     return {
         "komga_id": komga_id,
-        "komga_library_id": str(library_id),
-        "komga_series_id": str(book.get("seriesId") or "").strip() or None,
+        "komga_library_id": library_id,
+        "komga_series_id": series_id,
         "library_kind": kind,
         "title": title,
         "authors": _authors(metadata),
@@ -109,7 +112,7 @@ async def fetch_library_books(
     """
     base_url = (komga_url or "").strip().rstrip("/")
     clean_key = (api_key or "").strip()
-    clean_library = (library_id or "").strip()
+    clean_library = opaque_id(library_id)
     if not base_url:
         raise KomgaError("Komga URL is required")
     if not clean_key:
@@ -156,7 +159,7 @@ async def fetch_library_books(
         for book in content:
             if not isinstance(book, dict):
                 continue
-            book_id = str(book.get("id") or "").strip()
+            book_id = path_id(book.get("id"))
             if book_id and book_id in seen_ids:
                 continue
             if book_id:

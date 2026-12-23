@@ -9,8 +9,9 @@ from fastapi.responses import JSONResponse, RedirectResponse, StreamingResponse
 from app.auth import require_role
 from app.database import get_db
 from app.features import require_feature
-from app.services import item_write, komga, komga_libraries, komga_records, komga_sync, sync_jobs
+from app.services import holdings, item_write, komga, komga_libraries, komga_records, komga_sync, sync_jobs
 from app.services.catalogue_security import require_item_role
+from app.services.source_identity import opaque_id
 
 router = APIRouter(prefix="/api/komga")
 legacy_router = APIRouter(prefix="/api/sync/komga", dependencies=[Depends(require_role("admin"))])
@@ -112,12 +113,11 @@ async def save_libraries(request: Request):
             return {"ok": False, "message": str(exc)}
         return {"ok": True, "message": "Komga library selection saved"}
     excluded, mappings = body.get("excluded", []), body.get("media_types", {})
-    if not isinstance(excluded, list) or not all(isinstance(key, str) and key.strip() for key in excluded):
+    if not isinstance(excluded, list) or not all(isinstance(key, str) and opaque_id(key) for key in excluded):
         return {"ok": False, "message": "Invalid request body"}
-    if not isinstance(mappings, dict) or not all(isinstance(key, str) and key.strip() and isinstance(value, str)
+    if not isinstance(mappings, dict) or not all(isinstance(key, str) and opaque_id(key) and isinstance(value, str)
             and value in komga.KOMGA_LIBRARY_MEDIA_TYPES for key, value in mappings.items()):
         return {"ok": False, "message": "Invalid request body"}
-    mappings = {key.strip(): value for key, value in mappings.items()}
     if not komga_sync._sync_lock.acquire(blocking=False):
         return JSONResponse({"ok": False, "message": "Komga sync is running"}, status_code=409)
     try:
@@ -149,25 +149,26 @@ async def cleanup_libraries():
                 "JOIN items_live i ON i.id = dh.item_id WHERE dh.provider = 'komga' "
                 "UNION SELECT komga_id, komga_library_id, id, source FROM items_live WHERE komga_id IS NOT NULL"
             ).fetchall()
-            for row in records:
-                if str(row["library_id"]) not in excluded:
-                    continue
-                item = komga_records._attachment(db, str(row["komga_id"]))
+            targets, kept = holdings.cleanup_selection(records, excluded)
+            for item_id, identity in targets:
+                item = komga_records._attachment(db, identity)
                 if item is None or item["deleted_at"] is not None:
                     continue
                 require_item_role(db, item["id"], "editor")
-                retained = any(other["id"] == row["id"] and str(other["library_id"]) not in excluded for other in records)
-                retained = retained or db.execute(
+                retained = item_id in kept or db.execute(
                     "SELECT 1 FROM digital_holdings WHERE item_id = ? AND provider != 'komga' "
+                    "UNION SELECT 1 FROM romm_records WHERE item_id = ? "
                     "UNION SELECT 1 FROM copies_live WHERE item_id = ? LIMIT 1",
-                    (item["id"], item["id"]),
+                    (item_id, item_id, item_id),
                 ).fetchone() is not None or bool(item["abs_id"] or item["romm_id"])
-                if row["source"] == "komga" and not retained:
-                    deleted += int(item_write.trash_item(db, row["id"]))
+                if item["source"] == "komga" and not retained:
+                    deleted += int(item_write.trash_item(db, item_id))
                 else:
-                    komga_records.detach_record(db, row["komga_id"])
+                    komga_records.detach_record(db, identity)
                     detached += 1
         return {"ok": True, "deleted": deleted, "detached": detached}
+    except ValueError:
+        return {"ok": False, "message": "Could not confirm Komga library attachments; nothing changed"}
     finally:
         komga_sync._sync_lock.release()
 

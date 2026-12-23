@@ -68,6 +68,10 @@ release attestation validates this candidate.
 
 ### Fixed
 
+- Audiobookshelf, Komga and RomM keep spaces in provider IDs when matching
+  items and opening links. Komga series with the same title and different IDs
+  stay separate in Browse. Ambiguous older matches need review before sync
+  can update them.
 - **Stop Camera** releases the current preview even while playback is starting.
   Restart straight away without a delayed permission or scan result interrupting
   the new session.

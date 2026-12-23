@@ -13,6 +13,7 @@ from typing import Any
 from app.services import holdings, isbn as isbn_svc, series_memberships
 from app.services.catalogue_security import require_item_role
 from app.services.item_write import IdentifierInTrash, _write_scope, insert_item, update_item_fields
+from app.services.source_identity import opaque_id, path_id
 
 KOMGA_KINDS = frozenset({"comic", "manga"})
 
@@ -62,6 +63,8 @@ def _attachment(db, komga_id: str):
         raise KomgaPersistenceError("Komga identity has an incomplete catalogue attachment")
     if item["deleted_at"] is None:
         require_item_role(db, item["id"], "editor")
+        if holdings.possible_trimmed_projection(db, "komga", item, komga_id):
+            raise KomgaPersistenceError("Ambiguous historical Komga holding")
     return item
 
 
@@ -117,8 +120,11 @@ def _upsert_record(db, komga_id, item_id, library_id, series_id, kind) -> None:
 
 
 def _persist_candidate(db, candidate: dict[str, Any]) -> dict[str, Any]:
-    komga_id = _clean(candidate.get("komga_id"))
-    library_id = _clean(candidate.get("komga_library_id"))
+    komga_id = path_id(candidate.get("komga_id"))
+    library_id = opaque_id(candidate.get("komga_library_id"))
+    series_id = path_id(candidate.get("komga_series_id"))
+    if candidate.get("komga_series_id") not in (None, "") and not series_id:
+        raise KomgaPersistenceError("Invalid Komga series identity")
     title = _clean(candidate.get("title"))
     if not komga_id or not library_id or not title:
         raise KomgaPersistenceError("Komga candidate is missing id, library or title")
@@ -126,6 +132,8 @@ def _persist_candidate(db, candidate: dict[str, Any]) -> dict[str, Any]:
     media_type = _shelf_media_type(kind)
     fields = _provider_fields(candidate, media_type)
     existing = _attachment(db, komga_id)
+    if existing is None and komga_id != komga_id.strip() and _attachment(db, komga_id.strip()) is not None:
+        raise KomgaPersistenceError("Ambiguous historical Komga identity")
     if existing is not None and existing["deleted_at"] is not None:
         return {"item_id": existing["id"], "action": "in_trash"}
 
@@ -149,12 +157,12 @@ def _persist_candidate(db, candidate: dict[str, Any]) -> dict[str, Any]:
             item_id = insert_item(db, {
                 **fields, "source": "komga", "owned": 1, "komga_id": komga_id,
                 "komga_library_id": library_id,
-                "komga_series_id": _clean(candidate.get("komga_series_id")),
+                "komga_series_id": series_id,
             }, restore_trashed=False)
         except IdentifierInTrash as exc:
             return {"item_id": exc.item_id, "action": "in_trash"}
         action = "created"
-        _upsert_record(db, komga_id, item_id, library_id, _clean(candidate.get("komga_series_id")), kind)
+        _upsert_record(db, komga_id, item_id, library_id, series_id, kind)
     else:
         item_id = existing["id"]
         desired = {}
@@ -186,13 +194,12 @@ def _persist_candidate(db, candidate: dict[str, Any]) -> dict[str, Any]:
             (item_id, komga_id, item_id, komga_id),
         ).fetchone()
         if existing["komga_id"] == komga_id or (not existing["komga_id"] and not other_holding):
-            desired.update(komga_id=komga_id, komga_library_id=library_id,
-                           komga_series_id=_clean(candidate.get("komga_series_id")))
+            desired.update(komga_id=komga_id, komga_library_id=library_id, komga_series_id=series_id)
         desired = {key: value for key, value in desired.items() if existing[key] != value}
         # Core updates project holdings immediately. Stage the provider-owned
         # sidecar first, so the core projection sees the SAME new scope as the
         # inline update; both remain inside this transaction's write lock.
-        _upsert_record(db, komga_id, item_id, library_id, _clean(candidate.get("komga_series_id")), kind)
+        _upsert_record(db, komga_id, item_id, library_id, series_id, kind)
         if desired:
             update_item_fields(db, item_id, desired)
         action = "adopted" if not attached else "updated" if desired else "unchanged"

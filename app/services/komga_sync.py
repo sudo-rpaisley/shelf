@@ -23,6 +23,7 @@ from app.database import get_db, get_setting
 from app.features import feature_enabled
 from app.services import catalogue_security, covers, komga_books, komga_libraries, komga_records, libraries
 from app.services.item_write import _write_scope, update_item_fields
+from app.services.source_identity import opaque_id, path_id
 
 logger = logging.getLogger(__name__)
 
@@ -105,7 +106,7 @@ def configuration() -> dict[str, Any]:
             excluded_raw = []
     excluded = {
         str(value) for value in excluded_raw
-        if isinstance(value, (str, int)) and str(value).strip()
+        if type(value) in (str, int) and str(value).strip()
     } if isinstance(excluded_raw, list) else set()
     return {
         "url": url,
@@ -139,7 +140,7 @@ def save_library_selection(rows: list[dict[str, Any]]) -> None:
     for row in rows:
         if not isinstance(row, dict):
             raise komga_libraries.KomgaError("Invalid Komga library selection")
-        library_id = str(row.get("id") or "").strip()
+        library_id = opaque_id(row.get("id"))
         kind = str(row.get("kind") or "").strip().casefold()
         included = row.get("included")
         if not library_id or library_id in seen or kind not in komga_libraries.LIBRARY_KINDS:
@@ -368,7 +369,7 @@ def item_action(item_id: int) -> str | None:
             ).fetchall()
             if any(record["item_id"] != item_id for record in attachments):
                 return None
-    if not selected:
+    if not path_id(selected):
         return None
     return komga_libraries.browser_book_url(
         config["url"], selected, public_url=config["public_url"] or None
