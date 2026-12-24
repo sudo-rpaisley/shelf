@@ -11,10 +11,15 @@
 {%- endmacro %}
 {% set single_details = detail_suffix(copies[0]) if copies|length == 1 else '' %}
 {% set show_single = copies|length == 1 and (copies[0].location_id or single_details|trim or copies[0].copy_barcode or copies[0].missing_since or may_edit) %}
-<div id="item-copies" class="{% if not legacy and not show_single and copies|length < 2 and not may_edit and not copy_error and not message %}hidden{% else %}col-span-2 space-y-3{% endif %}">
+<div id="item-copies" class="{% if not legacy and not copies and not may_edit and not copy_error and not message %}hidden{% else %}col-span-2 space-y-3{% endif %}">
     {% if copy_error %}<p role="alert" class="rounded-lg border border-shelf-error/30 bg-shelf-error/10 px-3 py-2 text-sm text-shelf-error">{{ copy_error }}</p>{% endif %}
     {% if message %}<p role="status" class="rounded-lg border border-shelf-success/40 bg-shelf-success/10 px-3 py-2 text-sm text-shelf-success">{{ message }}</p>{% endif %}
     {% if missing %}<p class="text-sm text-shelf-muted">{{ _('Item not found.') }}</p>
+    {% elif copies and not is_physical_holding %}
+    {# Live copy records can outlast a change of ownership or media type. #}
+    {% for copy in copies %}
+    <p class="text-sm">{{ _('Copy #%(n)s', n=copy.copy_number) }} · {% include "fragments/copy_locator_link.html" %}</p>
+    {% endfor %}
     {% elif not is_physical_holding and not legacy %}<p class="text-sm text-shelf-muted">{{ _('This item does not have physical copies or shelf locations.') }}</p>
     {% else %}
     {% if copies|length > 1 %}<p class="text-xs font-semibold uppercase tracking-wider text-shelf-muted">{{ _('Copies') }}</p>{% endif %}
@@ -29,7 +34,10 @@
             {% if may_edit %}<button type="button" data-testid="edit-copy-{{ copy.id }}" hx-get="/api/items/{{ item_id }}/copies/{{ copy.id }}/edit" hx-target="#item-copies" hx-swap="outerHTML" class="text-xs text-shelf-accent2">{{ _('Edit') }}</button>{% endif %}
         </div>
         {% if copy.missing_since %}<p data-testid="copy-missing-{{ copy.id }}" class="text-xs text-shelf-error mt-2">{{ _('missing since %(date)s', date=copy.missing_since) }} {% if may_edit %}<button type="button" data-testid="copy-found-{{ copy.id }}" hx-post="/api/items/{{ item_id }}/copies/{{ copy.id }}/found" hx-target="#item-copies" hx-swap="outerHTML" class="text-shelf-accent2">{{ _('Found') }}</button>{% endif %}</p>{% endif %}
+        {% include "fragments/copy_locator_link.html" %}
     </div>
+    {% else %}
+    {% include "fragments/copy_locator_link.html" %}
     {% endif %}
     {% endfor %}
     {% if legacy %}<p class="text-sm"><span class="text-shelf-muted">{{ _('Location:') }}</span> <a href="/browse?location_filter={{ item.location_id }}" class="text-shelf-accent2">{{ item.location_name }}</a></p>{% endif %}

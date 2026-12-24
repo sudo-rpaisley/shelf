@@ -16,6 +16,8 @@ release attestation validates this candidate.
 
 ### Added
 
+- **Find this copy** shows the recorded shelf, position and nearby copies
+  for a specific physical copy. Old links flag a change of location.
 - Change label stock and the starting position on a part-used sheet from
   the print preview. Shelf keeps the selected copies and current batch.
 - Preview or clear a cover on **Add**, or take a photo on supported phones.
