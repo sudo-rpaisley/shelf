@@ -3916,3 +3916,23 @@ msgstr "La copertina salvata non è disponibile. Apri l’elemento per controlla
 #: app/templates/fragments/scan_result.html:59
 msgid "No cover. Open the item to choose one."
 msgstr "Nessuna copertina. Apri l’elemento per sceglierne una."
+
+#: app/templates/labels_sheet.html:55
+msgid "Label print settings"
+msgstr "Impostazioni di stampa delle etichette"
+
+#: app/templates/labels_sheet.html:63
+msgid "Label stock"
+msgstr "Formato del foglio di etichette"
+
+#: app/templates/labels_sheet.html:72
+msgid "Start at label"
+msgstr "Inizia dall'etichetta"
+
+#: app/templates/labels_sheet.html:77
+msgid "Apply layout"
+msgstr "Applica impaginazione"
+
+#: app/templates/labels_sheet.html:79
+msgid "Use a later start for a part-used sheet. The start is limited to the selected stock and applies only at the beginning of the selection."
+msgstr "Per un foglio parzialmente utilizzato, inizia da un'etichetta successiva. La posizione iniziale è limitata al formato del foglio selezionato e si applica solo all'inizio della selezione."

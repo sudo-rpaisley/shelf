@@ -3916,3 +3916,23 @@ msgstr "已保存的封面不可用。请打开条目查看。"
 #: app/templates/fragments/scan_result.html:59
 msgid "No cover. Open the item to choose one."
 msgstr "暂无封面。请打开条目选择封面。"
+
+#: app/templates/labels_sheet.html:55
+msgid "Label print settings"
+msgstr "标签打印设置"
+
+#: app/templates/labels_sheet.html:63
+msgid "Label stock"
+msgstr "标签纸规格"
+
+#: app/templates/labels_sheet.html:72
+msgid "Start at label"
+msgstr "起始标签位置"
+
+#: app/templates/labels_sheet.html:77
+msgid "Apply layout"
+msgstr "应用布局"
+
+#: app/templates/labels_sheet.html:79
+msgid "Use a later start for a part-used sheet. The start is limited to the selected stock and applies only at the beginning of the selection."
+msgstr "对于已使用部分标签的纸张，请从较后的位置开始。起始位置受所选标签纸规格限制，且仅在所选标签的开头生效。"
