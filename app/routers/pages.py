@@ -623,6 +623,7 @@ async def item_detail(
             "price_line": price_line,
             "buy_links": buy_links,
         },
+        headers={"Cache-Control": "no-store"},
     )
 
 

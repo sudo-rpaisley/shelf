@@ -1833,7 +1833,7 @@ msgstr ""
 
 #: app/templates/item_edit.html:7
 msgid "Back to item"
-msgstr ""
+msgstr "返回条目"
 
 #: app/templates/item_edit.html:8
 msgid "Edit item"
@@ -2750,7 +2750,7 @@ msgstr ""
 #: app/templates/fragments/item_copy_edit.html:3
 #, python-format
 msgid "Copy #%(n)s"
-msgstr ""
+msgstr "副本 #%(n)s"
 
 #: app/templates/fragments/item_copies.html:26
 #: app/templates/fragments/item_copies.html:35
@@ -3936,3 +3936,118 @@ msgstr "应用布局"
 #: app/templates/labels_sheet.html:79
 msgid "Use a later start for a part-used sheet. The start is limited to the selected stock and applies only at the beginning of the selection."
 msgstr "对于已使用部分标签的纸张，请从较后的位置开始。起始位置受所选标签纸规格限制，且仅在所选标签的开头生效。"
+
+#: app/templates/copy_locator.html:2 app/templates/copy_locator.html:25
+#: app/templates/fragments/copy_locator_link.html:4
+msgid "Find this copy"
+msgstr "查找此副本"
+
+#: app/templates/copy_locator.html:6
+msgid "Selected copy"
+msgstr "选中的副本"
+
+#: app/templates/copy_locator.html:9
+msgid "Copy ID"
+msgstr "副本 ID"
+
+#: app/templates/copy_locator.html:10
+msgid "Item ID"
+msgstr "条目 ID"
+
+#: app/templates/copy_locator.html:12
+msgid "No barcode recorded"
+msgstr "未记录条形码"
+
+#: app/templates/copy_locator.html:13
+msgid "Recorded position"
+msgstr "已记录的位置"
+
+#: app/templates/copy_locator.html:13
+msgid "No position recorded"
+msgstr "未记录位置"
+
+#: app/templates/copy_locator.html:15
+#, python-format
+msgid "Marked missing since %(date)s"
+msgstr "自 %(date)s 起标记为遗失"
+
+#: app/templates/copy_locator.html:15
+msgid "No missing mark recorded"
+msgstr "未记录遗失标记"
+
+#: app/templates/copy_locator.html:16
+#, python-format
+msgid "Copy record updated: %(date)s"
+msgstr "副本记录更新时间：%(date)s"
+
+#: app/templates/copy_locator.html:26
+msgid "This is the recorded catalogue location, not a physical sighting or confirmation that the copy is there."
+msgstr "这是目录中记录的存放地点，并非实际目击记录，也不代表已确认该副本仍在那里。"
+
+#: app/templates/copy_locator.html:27
+msgid "Jump to selected copy"
+msgstr "跳转到选中的副本"
+
+#: app/templates/copy_locator.html:30
+msgid "Location changed since this link was made. Showing the current record for the same copy."
+msgstr "自创建此链接以来，存放地点已发生变化。当前显示的是同一副本的最新记录。"
+
+#: app/templates/copy_locator.html:30
+msgid "This link previously recorded no location."
+msgstr "此链接之前未记录存放地点。"
+
+#: app/templates/copy_locator.html:30
+msgid "The earlier location hint is out of date."
+msgstr "之前的存放地点提示已过时。"
+
+#: app/templates/copy_locator.html:32
+msgid "Current names and hierarchy are shown. An ID-only link cannot detect a rename, reparenting or a change to the recorded order."
+msgstr "这里显示当前名称和层级。仅包含 ID 的链接无法检测重命名、上级层级调整或记录顺序的变化。"
+
+#: app/templates/copy_locator.html:35
+msgid "Current recorded location"
+msgstr "当前记录的存放地点"
+
+#: app/templates/copy_locator.html:38
+msgid "Location hierarchy"
+msgstr "存放地点层级"
+
+#: app/templates/copy_locator.html:47
+msgid "Browse this location"
+msgstr "浏览此存放地点"
+
+#: app/templates/copy_locator.html:48
+msgid "Open full location in Arrange"
+msgstr "在排序页面打开完整存放地点"
+
+#: app/templates/copy_locator.html:51
+msgid "The recorded location is unavailable. No other location has been substituted."
+msgstr "记录的存放地点不可用，未将其替换为其他地点。"
+
+#: app/templates/copy_locator.html:53
+msgid "No location recorded for this copy."
+msgstr "未记录此副本的存放地点。"
+
+#: app/templates/copy_locator.html:55
+msgid "Location hierarchy is incomplete (unavailable node, cycle or depth limit). Only the nodes read safely are shown."
+msgstr "存放地点层级不完整（节点不可用、存在循环或达到深度限制）。仅显示安全读取的节点。"
+
+#: app/templates/copy_locator.html:59
+msgid "Selected copy and catalogue neighbours"
+msgstr "选中的副本及目录中的相邻副本"
+
+#: app/templates/copy_locator.html:60
+msgid "Recorded positions are saved values, not a calculated physical rank. Neighbours follow catalogue order: known positions first, then title (SQLite NOCASE), copy number and copy ID; unknown positions come last. These are not sightings."
+msgstr "记录的位置是已保存的值，并非计算出的实际摆放名次。相邻副本按目录顺序排列：先按已知位置，再按标题（SQLite NOCASE）、副本编号和副本 ID；未知位置排在最后。这些不是目击记录。"
+
+#: app/templates/copy_locator.html:62
+msgid "At most three direct copies on each side are shown, not the full Arrange list. Finding this window may scan and sort the location; it is not constant-time for a large shelf."
+msgstr "每侧最多显示三个直接相邻副本，并非完整排序列表。查找此窗口可能需要扫描并排序该存放地点；对于大型书架，处理时间并非常数。"
+
+#: app/templates/copy_locator.html:64
+msgid "No location neighbourhood is available for this copy."
+msgstr "此副本没有可用的同地点相邻副本信息。"
+
+#: app/templates/copy_locator.html:66
+msgid "Catalogue order around the selected copy"
+msgstr "选中副本周围的目录顺序"

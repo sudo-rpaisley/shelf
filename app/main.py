@@ -63,7 +63,7 @@ from app.services import audnexus
 from app.services.browse_counts import source_label
 from app.database import init_db, get_db
 from app.routers import (
-    api_v1, archive, attention, audits, checkouts, collections, continue_home,
+    api_v1, archive, attention, audits, checkouts, collections, continue_home, copy_locator,
     cover_review, cover_review_actions, duplicates, hardcover, home_dashboard,
     intake, item_copies, items,
     items_catalog, items_covers, items_csv, items_synopses, komga, labels, library_recovery, location_order,
@@ -1129,6 +1129,7 @@ app.include_router(items_catalog.router)
 app.include_router(locations.router)
 app.include_router(location_tree.router)
 app.include_router(location_order.router)
+app.include_router(copy_locator.router)
 app.include_router(platforms.router)
 app.include_router(settings.router)
 app.include_router(sync.router)

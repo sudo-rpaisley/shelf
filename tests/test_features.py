@@ -362,7 +362,7 @@ def _owner_by_module():
 _CORE_ENDPOINT_MODULES = frozenset({
     "app.main",
     *{f"app.routers.{name}" for name in (
-        "archive", "attention", "auth_routes", "collections", "continue_home",
+        "archive", "attention", "auth_routes", "collections", "continue_home", "copy_locator",
         "cover_review", "cover_review_actions", "home_dashboard", "item_copies", "items",
         "items_catalog", "items_covers", "items_csv", "items_synopses", "library_recovery",
         "location_order", "location_tree", "locations", "my_list", "pages", "platforms",
