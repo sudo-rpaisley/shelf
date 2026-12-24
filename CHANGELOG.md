@@ -16,6 +16,8 @@ release attestation validates this candidate.
 
 ### Added
 
+- Change label stock and the starting position on a part-used sheet from
+  the print preview. Shelf keeps the selected copies and current batch.
 - Preview or clear a cover on **Add**, or take a photo on supported phones.
   An invalid upload keeps your draft for correction. The receipt tells you
   whether Shelf saved the cover, kept an existing one or needs your help.
