@@ -16,6 +16,7 @@ from urllib.parse import quote, urlsplit
 import httpx
 
 from app.services.igdb import PLATFORM_IDS
+from app.services.source_identity import opaque_id, path_id
 
 PAGE_SIZE = 500
 PAGE_RETRIES = 3
@@ -108,7 +109,7 @@ def shelf_platform_slug(platform: dict[str, Any]) -> str:
 def normalise_platform(platform: dict[str, Any]) -> dict[str, Any] | None:
     if not isinstance(platform, dict):
         return None
-    platform_id = str(platform.get("id") or "").strip()
+    platform_id = opaque_id(platform.get("id"))
     if not platform_id:
         return None
     name = str(
@@ -185,9 +186,10 @@ def normalise_rom(rom: dict[str, Any], platform: dict[str, Any]) -> dict[str, An
     """Project one RomM ROM record into a persistence-neutral candidate."""
     if not isinstance(rom, dict):
         return None
-    if rom.get("platform_id") is not None and str(rom["platform_id"]) != str(platform["id"]):
+    platform_id = opaque_id(platform.get("id"))
+    if not platform_id or (rom.get("platform_id") is not None and opaque_id(rom["platform_id"]) != platform_id):
         raise RomMError("RomM returned a ROM from a different platform")
-    rom_id = str(rom.get("id") or "").strip()
+    rom_id = path_id(rom.get("id"))
     title = str(rom.get("name") or rom.get("fs_name_no_tags") or rom.get("fs_name_no_ext") or "").strip()
     if not rom_id or not title:
         return None
@@ -202,7 +204,7 @@ def normalise_rom(rom: dict[str, Any], platform: dict[str, Any]) -> dict[str, An
     )
     return {
         "romm_id": rom_id,
-        "romm_platform_id": str(platform["id"]),
+        "romm_platform_id": platform_id,
         "title": title,
         "platform": platform["shelf_platform"],
         "platform_name": platform["name"],
@@ -290,7 +292,7 @@ async def iter_rom_candidates(
     """
     base = _base_url(romm_url)
     headers = _headers(token)
-    platform_id = str(platform.get("id") or "").strip()
+    platform_id = opaque_id(platform.get("id"))
     if not platform_id:
         raise RomMError("RomM platform has no id")
 
@@ -336,7 +338,7 @@ async def iter_rom_candidates(
 def browser_rom_url(romm_url: str, romm_id: str, *, public_url: str | None = None) -> str:
     """Build the browser-facing RomM detail URL using a separate public root."""
     base = _base_url(public_url or romm_url)
-    clean_id = str(romm_id or "").strip()
+    clean_id = path_id(romm_id)
     if not clean_id:
         raise RomMError("RomM ROM id is required")
     return f"{base}/rom/{quote(clean_id, safe='')}"

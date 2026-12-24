@@ -7,6 +7,7 @@ from typing import Any
 from app.services import holdings, libraries
 from app.services.catalogue_security import require_item_role
 from app.services.item_write import _write_scope, insert_item, trash_item, update_item_fields
+from app.services.source_identity import opaque_id, path_id
 
 _series_enricher = None
 
@@ -55,6 +56,8 @@ def _attachment(db, romm_id: str):
         raise RomMPersistenceError("RomM identity has an incomplete catalogue attachment")
     if item["deleted_at"] is None:
         require_item_role(db, item["id"], "editor")
+        if holdings.possible_trimmed_projection(db, "romm", item, romm_id):
+            raise RomMPersistenceError("Ambiguous historical RomM holding")
     return item
 
 
@@ -79,10 +82,14 @@ def _upsert_record(db, romm_id, item_id, platform_id) -> None:
 
 
 def _persist_candidate(db, candidate: dict[str, Any]) -> dict[str, Any]:
-    romm_id, platform_id, title = (_clean(candidate.get(key)) for key in ("romm_id", "romm_platform_id", "title"))
+    romm_id = path_id(candidate.get("romm_id"))
+    platform_id = opaque_id(candidate.get("romm_platform_id"))
+    title = _clean(candidate.get("title"))
     if not romm_id or not platform_id or not title:
         raise RomMPersistenceError("RomM candidate is missing id, platform id or title")
     existing = _attachment(db, romm_id)
+    if existing is None and romm_id != romm_id.strip() and _attachment(db, romm_id.strip()) is not None:
+        raise RomMPersistenceError("Ambiguous historical RomM identity")
     if existing is not None and existing["deleted_at"] is not None:
         return {"item_id": existing["id"], "action": "in_trash"}
     # Match/Trash decision precedes even an ancillary platform registry write.
@@ -157,15 +164,18 @@ def cover_binding(db, item_id: int, romm_id: str | None = None,
         "SELECT external_id, library_id FROM digital_holdings WHERE item_id = ? AND provider = 'romm' "
         "ORDER BY external_id", (item_id,),
     ))
-    inline = (_clean(item["romm_id"]), _clean(item["romm_platform_id"]))
-    pairs = {(_clean(identity), _clean(platform)) for identity, platform in (inline, *sidecars, *digital)
-             if _clean(identity)}
-    selected = _clean(romm_id) or inline[0]
+    inline = (item["romm_id"], item["romm_platform_id"])
+    pairs = {(identity, platform) for identity, platform in (inline, *sidecars, *digital) if identity}
+    if ((romm_id is not None and not path_id(romm_id))
+            or (platform_id is not None and not opaque_id(platform_id))):
+        return None
+    selected = path_id(romm_id) or inline[0]
     if selected is None and len({identity for identity, _ in pairs}) == 1:
         selected = next(iter(pairs))[0]
     platforms = {platform for identity, platform in pairs if identity == selected}
-    requested_platform = _clean(platform_id)
-    if (not selected or not platforms or len(platforms - {None}) != 1
+    requested_platform = opaque_id(platform_id)
+    if (not path_id(selected) or not platforms or len(platforms - {None}) != 1
+            or any(not opaque_id(scope) for scope in platforms - {None})
             or (requested_platform and platforms - {None} != {requested_platform})):
         return None
     attachment = _attachment(db, selected)
@@ -212,9 +222,9 @@ def cleanup_excluded_platforms(db, excluded: set[str]) -> dict[str, int]:
         ).fetchall()
         identities: dict[tuple[int, str], set[str | None]] = {}
         for row in records:
-            romm_id = _clean(row["romm_id"])
+            romm_id = row["romm_id"]
             if romm_id:
-                identities.setdefault((row["item_id"], romm_id), set()).add(_clean(row["platform_id"]))
+                identities.setdefault((row["item_id"], romm_id), set()).add(row["platform_id"])
         targets: dict[int, list[str]] = {}
         items = {}
         for (item_id, romm_id), platforms in identities.items():

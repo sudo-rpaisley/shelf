@@ -75,6 +75,57 @@ def schema_available(db) -> bool:
     return _REQUIRED_TABLES <= {row["name"] for row in rows}
 
 
+def possible_trimmed_projection(db, provider, item, external_id):
+    """A holding alone may be an old, lossy projection of an explicit key.
+
+    Only test for a conflict *after* an exact lookup. A stripped string can
+    never establish an attachment. Keep both rows pending reconciliation.
+    """
+    inline = item[{"komga": "komga_id", "romm": "romm_id", "audiobookshelf": "abs_id"}[provider]]
+    bare = external_id.strip()
+    if inline == bare:
+        return False
+    evidence = {inline}
+    if provider in _SIDECARS:
+        table, column, _ = _SIDECARS[provider]
+        evidence.update(row[0] for row in db.execute(
+            f"SELECT {column} FROM {table} WHERE item_id = ?", (item["id"],)
+        ))
+    if bare in evidence:
+        return False
+    if bare == external_id:
+        return any(key and key.strip() == bare for key in evidence)
+    return db.execute(
+        "SELECT 1 FROM digital_holdings WHERE item_id = ? AND provider = ? AND external_id = ?",
+        (item["id"], provider, bare),
+    ).fetchone() is not None
+
+
+def cleanup_selection(records, excluded, *, listed=None):
+    """Plan exact ABS/Komga removals before detaching any representation.
+
+    Rows have the same (external ID, remote scope, local item, source) shape.
+    A legacy NULL stamp can be filled by other evidence, never by guessing.
+    """
+    scopes = {}
+    for identity, remote, item_id, _ in records:
+        evidence = scopes.setdefault((item_id, identity), set())
+        if remote is not None:
+            evidence.add(remote)
+        if listed:
+            evidence.update(listed.get(identity, ()))
+    targets = []
+    retained = set()
+    for (item_id, identity), evidence in scopes.items():
+        if not evidence.intersection(excluded):
+            retained.add(item_id)
+        elif len(evidence) != 1 or not identity:
+            raise ValueError("Conflicting provider library attachments")
+        else:
+            targets.append((item_id, identity))
+    return targets, retained
+
+
 def ensure_legacy_location_nodes(db) -> None:
     """Explicit DML projection of flat locations, not an item/copy backfill.
 
@@ -86,6 +137,16 @@ def ensure_legacy_location_nodes(db) -> None:
     ensure_schema(db)
     for row in db.execute("SELECT id FROM locations ORDER BY sort_order, id").fetchall():
         legacy_location_to_node(db, row["id"], create=True)
+
+
+def _stored_id(value):
+    # Existing SQLite evidence predates the wire length limit. Never truncate,
+    # trim or reissue a historical key when editing an unrelated item field.
+    if type(value) is int:
+        value = str(value)
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError("A digital holding requires a provider and external identity")
+    return value
 
 
 def reconcile_digital_holdings(db, item_id: int, provider: str,
@@ -105,13 +166,14 @@ def reconcile_digital_holdings(db, item_id: int, provider: str,
         raise ValueError("Item not found")
     values = {}
     for identity in identities:
-        raw_id = identity.get("external_id")
-        external_id = "" if raw_id is None else str(raw_id).strip()
-        if not provider or not external_id:
+        external_id = _stored_id(identity.get("external_id"))
+        if not isinstance(provider, str) or not provider or provider != provider.strip():
             raise ValueError("A digital holding requires a provider and external identity")
         if not _identity_available(db, item_id, provider, external_id):
             raise ValueError("Digital identity is unavailable")
-        metadata = tuple(identity.get(key) for key in ("library_id", "format", "source_url"))
+        remote_scope = identity.get("library_id")
+        metadata = (_stored_id(remote_scope) if remote_scope is not None else None,
+                    identity.get("format"), identity.get("source_url"))
         previous = values.get(external_id)
         if previous is not None:
             if any(old is not None and new is not None and old != new
@@ -135,18 +197,14 @@ def reconcile_digital_holdings(db, item_id: int, provider: str,
 
 def _sync_provider(db, item, provider: str, id_key: str, library_key: str) -> None:
     keys = set(item.keys())
-    identities = {}
+    identities = []
 
     def add(external_id, library_id):
-        external_id = str(external_id or "").strip()
-        if not external_id:
+        if external_id is None or (isinstance(external_id, str) and not external_id.strip()):
             return
-        library_id = str(library_id) if library_id is not None else None
-        previous = identities.get(external_id)
-        if previous is not None and previous["library_id"] not in (None, library_id) and library_id is not None:
-            raise ValueError("Digital holding projection is ambiguous")
-        identities[external_id] = {"external_id": external_id,
-                                   "library_id": library_id or (previous or {}).get("library_id")}
+        if isinstance(library_id, str) and not library_id.strip():
+            library_id = None
+        identities.append({"external_id": external_id, "library_id": library_id})
 
     if id_key in keys:
         add(item[id_key], item[library_key] if library_key in keys else None)
@@ -159,7 +217,7 @@ def _sync_provider(db, item, provider: str, id_key: str, library_key: str) -> No
             ).fetchall():
                 add(row[external_key], row[scope_key])
     if identities:
-        reconcile_digital_holdings(db, item["id"], provider, identities.values())
+        reconcile_digital_holdings(db, item["id"], provider, identities)
 
 
 def sync_item(db, item_id: int, *, create_copy: bool = False) -> None:

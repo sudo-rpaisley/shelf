@@ -12,6 +12,7 @@ import json
 
 
 from app.database import ensure_provider_series_schema as ensure_schema
+from app.services.source_identity import opaque_id
 
 
 def _clean(value) -> str | None:
@@ -48,7 +49,13 @@ def upsert(
     """Store one provider's current view without touching Shelf-owned metadata."""
     ensure_schema(db)
     provider = _clean(provider)
-    provider_series_id = _clean(provider_series_id)
+    # RomM namespaces collection and franchise keys locally. The wire limit
+    # applies to the opaque provider part, before that prefix is added.
+    if provider == "romm" and isinstance(provider_series_id, str) and provider_series_id.startswith(("collection:", "franchise:")):
+        if not opaque_id(provider_series_id.partition(":")[2]):
+            return
+    else:
+        provider_series_id = opaque_id(provider_series_id)
     series_name = _clean(series_name)
     if not provider or not provider_series_id or not series_name:
         return

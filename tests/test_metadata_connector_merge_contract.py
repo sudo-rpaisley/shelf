@@ -124,7 +124,14 @@ class ConnectorMergeInputs(unittest.TestCase):
         series = SimpleNamespace(
             add_metadata_memberships=Mock(), metadata_memberships=lambda data: [],
         )
-        common = dict(holdings=SimpleNamespace(sync_item=self.project), require_item_role=self.security["require_item_role"],
+        identity = extracted("source_identity", names={"opaque_id", "path_id"})
+        shadow = extracted("holdings", names={"possible_trimmed_projection"}, _SIDECARS={
+            "komga": ("komga_records", "komga_id", "library_id"),
+            "romm": ("romm_records", "romm_id", "platform_id"),
+        })["possible_trimmed_projection"]
+        common = dict(holdings=SimpleNamespace(sync_item=self.project, possible_trimmed_projection=shadow),
+                      opaque_id=identity["opaque_id"], path_id=identity["path_id"],
+                      require_item_role=self.security["require_item_role"],
                       _write_scope=write_scope,
                       insert_item=insert, update_item_fields=update, IdentifierInTrash=IdentifierInTrash)
         self.boundaries = common
@@ -605,6 +612,7 @@ class ConnectorMergeInputs(unittest.TestCase):
                     self.db.execute(f"INSERT INTO {provider}_records VALUES (?, ?, ?, {record_fields})", (external_id, item_id, "scope"))
                 browser = Mock(return_value="https://provider.example/exact-second")
                 scope = extracted(f"{provider}_sync", names={"item_action"}, feature_enabled=lambda key: True,
+                                  path_id=self.boundaries["path_id"],
                                   configuration=lambda: {"url": "https://provider.example", "public_url": ""}, get_db=lambda: self.db,
                                   **{f"{provider}_records": SimpleNamespace(records_for_item=native["records_for_item"]),
                                      "komga_libraries" if provider == "komga" else "romm_client": SimpleNamespace(**{

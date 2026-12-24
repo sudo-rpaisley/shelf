@@ -19,6 +19,8 @@ from urllib.parse import quote, urlsplit
 
 import httpx
 
+from app.services.source_identity import opaque_id, path_id
+
 
 LIBRARY_KINDS = frozenset({"comic", "manga"})
 
@@ -48,7 +50,7 @@ def parse_library_kinds(value: str | None) -> dict[str, str]:
     return {
         str(library_id): str(kind)
         for library_id, kind in raw.items()
-        if str(library_id).strip() and kind in LIBRARY_KINDS
+        if opaque_id(library_id) and kind in LIBRARY_KINDS
     }
 
 
@@ -57,7 +59,7 @@ def dump_library_kinds(mappings: dict[str, str]) -> str:
     clean = {
         str(library_id): kind
         for library_id, kind in mappings.items()
-        if str(library_id).strip() and kind in LIBRARY_KINDS
+        if opaque_id(library_id) and kind in LIBRARY_KINDS
     }
     return json.dumps(dict(sorted(clean.items())), separators=(",", ":"))
 
@@ -120,7 +122,7 @@ async def fetch_libraries(
     for entry in raw:
         if not isinstance(entry, dict):
             continue
-        library_id = str(entry.get("id") or "").strip()
+        library_id = opaque_id(entry.get("id"))
         if not library_id:
             continue
         name = str(entry.get("name") or "").strip() or "Unnamed library"
@@ -142,7 +144,7 @@ def browser_book_url(komga_url: str, book_id: str, *, public_url: str | None = N
     base = (public_url or komga_url or "").strip().rstrip("/")
     if not base:
         raise KomgaError("Komga browser URL is required")
-    clean_id = (book_id or "").strip()
+    clean_id = path_id(book_id)
     if not clean_id:
         raise KomgaError("Komga book ID is required")
     parsed = urlsplit(base)

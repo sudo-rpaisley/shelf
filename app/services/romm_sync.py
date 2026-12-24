@@ -25,6 +25,7 @@ from app import config as app_config
 from app.database import get_db, get_setting
 from app.features import feature_enabled
 from app.services import catalogue_security, covers, item_write, romm_client, romm_records
+from app.services.source_identity import opaque_id, path_id
 
 logger = logging.getLogger(__name__)
 
@@ -80,13 +81,14 @@ def configuration() -> dict[str, Any]:
         if token and legacy_token and token != legacy_token:
             raise romm_client.RomMError("Conflicting saved RomM tokens; save the selected token explicitly")
         token = token or legacy_token
+        exact = _read(db, "romm_exclusion_mode") == "exact"
         try:
             excluded_raw = json.loads(_read(db, "romm_excluded_platforms") or "[]")
         except (json.JSONDecodeError, TypeError):
             excluded_raw = []
     excluded = {
         str(value) for value in excluded_raw
-        if isinstance(value, (str, int)) and str(value).strip()
+        if type(value) in (str, int) and str(value).strip()
     } if isinstance(excluded_raw, list) else set()
     return {
         "url": url,
@@ -94,6 +96,7 @@ def configuration() -> dict[str, Any]:
         "token": token,
         "token_saved": bool(token),
         "excluded": excluded,
+        "exact_exclusions": exact,
     }
 
 
@@ -119,15 +122,21 @@ def save_platform_selection(rows: list[dict[str, Any]]) -> None:
     for row in rows:
         if not isinstance(row, dict):
             raise romm_client.RomMError("Invalid RomM platform selection")
-        platform_id = str(row.get("id") or "").strip()
+        platform_id = opaque_id(row.get("id"))
         included = row.get("included")
         if not platform_id or platform_id in seen or not isinstance(included, bool):
             raise romm_client.RomMError("Invalid RomM platform selection")
         seen.add(platform_id)
         if not included:
             excluded.append(platform_id)
+    save_excluded_platforms(sorted(excluded))
+
+
+def save_excluded_platforms(excluded: list[str]) -> None:
+    """Keep the legacy list readable and mark explicitly confirmed spellings."""
     with get_db() as db:
-        _write(db, "romm_excluded_platforms", json.dumps(sorted(excluded)))
+        _write(db, "romm_excluded_platforms", json.dumps(excluded))
+        _write(db, "romm_exclusion_mode", "exact")
 
 
 async def discover_platforms(
@@ -140,10 +149,23 @@ async def discover_platforms(
         raise romm_client.RomMError("RomM URL and API token are required")
     async with httpx.AsyncClient(timeout=HTTP_TIMEOUT) as client:
         platforms = await romm_client.fetch_platforms(client, server, auth)
-    return [
-        {**row, "included": row["id"] not in config["excluded"]}
-        for row in platforms
-    ]
+    choices = []
+    for row in platforms:
+        included = _included(row["id"], config["excluded"], exact=config.get("exact_exclusions", False))
+        choice = {**row, "included": included}
+        if not included and _included(row["id"], config["excluded"], exact=True):
+            # Preserve the old sync refusal. A possible trimmed exclusion is
+            # not permission to remove a newly discovered exact platform.
+            choice["review_required"] = True
+        choices.append(choice)
+    return choices
+
+
+def _included(platform_id: str | int, excluded: set[str], *, exact: bool = False) -> bool:
+    # Old settings stripped platform IDs. An ambiguous historical exclusion
+    # must still block discovery, but can never authorise a wider cleanup.
+    key = opaque_id(platform_id)
+    return key is not None and key not in excluded and (exact or key.strip() not in excluded)
 
 
 def _cover_target(server: str, cover_url: str | None) -> str | None:
@@ -315,7 +337,8 @@ async def _sync(on_progress: ProgressCallback | None = None, *, url: str | None 
              "errors": 0, "incomplete_platforms": 0, "covers": 0, "cover_errors": 0}
     async with httpx.AsyncClient(timeout=HTTP_TIMEOUT) as client:
         platforms = await romm_client.fetch_platforms(client, server, token)
-        selected = [row for row in platforms if row["id"] not in config["excluded"]]
+        selected = [row for row in platforms
+                    if _included(row["id"], config["excluded"], exact=config.get("exact_exclusions", False))]
         total = sum(
             row["rom_count"] for row in selected
             if isinstance(row.get("rom_count"), int) and row["rom_count"] >= 0
@@ -394,7 +417,7 @@ def item_action(item_id: int) -> str | None:
             ).fetchall()
             if any(record["item_id"] != item_id for record in attachments):
                 return None
-    if not selected:
+    if not path_id(selected):
         return None
     return romm_client.browser_rom_url(
         config["url"], selected, public_url=config["public_url"] or None

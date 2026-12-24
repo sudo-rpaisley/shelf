@@ -13,6 +13,7 @@ from app.database import get_db
 from app.features import require_feature
 from app.services import romm, romm_client, romm_records, romm_sync, sync_jobs
 from app.services.catalogue_security import require_item_role
+from app.services.source_identity import opaque_id
 
 router = APIRouter(prefix="/api/romm")
 legacy_router = APIRouter(prefix="/api/sync/romm", dependencies=[Depends(require_role("admin"))])
@@ -123,11 +124,10 @@ async def save_platforms(request: Request):
             return {"ok": False, "message": str(exc)}
         return {"ok": True, "message": "RomM platform selection saved"}
     excluded = body.get("excluded", [])
-    if not isinstance(excluded, list) or not all(type(value) in (int, str) and str(value).strip() for value in excluded):
+    if not isinstance(excluded, list) or not all(opaque_id(value) for value in excluded):
         return {"ok": False, "message": "Invalid request body"}
     excluded = [str(value) for value in excluded]
-    with get_db() as db:
-        romm_sync._write(db, "romm_excluded_platforms", json.dumps(excluded))
+    romm_sync.save_excluded_platforms(excluded)
     return {"ok": True, "excluded": excluded}
 
 

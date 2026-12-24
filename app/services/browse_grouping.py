@@ -37,7 +37,7 @@ _SERIES_IDENTITY = (
     "CASE "
     "WHEN LOWER(COALESCE(i.source, '')) = 'komga' "
     "AND i.komga_series_id IS NOT NULL AND TRIM(i.komga_series_id) != '' "
-    "THEN 'komga:' || TRIM(i.komga_series_id) "
+    "THEN 'komga:' || i.komga_series_id "
     "ELSE 'series:' || i.media_type || ':' || LOWER(TRIM(i.series_name)) END"
 )
 _GROUP_KEY = (

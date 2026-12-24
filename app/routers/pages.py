@@ -375,6 +375,8 @@ async def item_detail(
             "WHERE (il.item_a_id = ? OR il.item_b_id = ?) AND il.link_type = 'format'",
             (item_id, item_id, item_id)).fetchall()
 
+        from app.services.source_identity import path_id
+
         # ABS playback URLs — for this item and for linked formats, so a
         # physical copy's page can deep-link straight into Audiobookshelf
         abs_url = None
@@ -391,7 +393,7 @@ async def item_detail(
             linked_abs_items = [
                 {"id": li["id"], "media_type": li["media_type"],
                  "abs_url": get_playback_url(abs_url_val, li["abs_id"], abs_public_url_val)}
-                for li in linked_items if li["abs_id"]
+                for li in linked_items if path_id(li["abs_id"])
             ]
 
         # Komga browser URLs use the public root when configured,
@@ -401,12 +403,12 @@ async def item_detail(
         komga_url_val = get_setting(db, "komga_url")
         if komga_url_val:
             from app.services.komga import get_browser_url
-            if item["komga_id"]:
+            if path_id(item["komga_id"]):
                 komga_url = get_browser_url(komga_url_val, item["komga_id"])
             linked_komga_items = [
                 {"id": li["id"], "media_type": li["media_type"],
                  "komga_url": get_browser_url(komga_url_val, li["komga_id"])}
-                for li in linked_items if li["komga_id"]
+                for li in linked_items if path_id(li["komga_id"])
             ]
 
         # RomM browser URLs use the public root when configured while sync
@@ -416,12 +418,12 @@ async def item_detail(
         romm_url_val = get_setting(db, "romm_url")
         if romm_url_val:
             from app.services.romm import get_browser_url as get_romm_browser_url
-            if item["romm_id"]:
+            if path_id(item["romm_id"]):
                 romm_url = get_romm_browser_url(romm_url_val, item["romm_id"])
             linked_romm_items = [
                 {"id": li["id"], "media_type": li["media_type"],
                  "romm_url": get_romm_browser_url(romm_url_val, li["romm_id"])}
-                for li in linked_items if li["romm_id"]
+                for li in linked_items if path_id(li["romm_id"])
             ]
 
         # Hardcover token check
